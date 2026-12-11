@@ -177,7 +177,10 @@ pub fn render(md: &str) -> Document {
             Event::InlineMath(src) => {
                 out_events.push(Event::InlineHtml(CowStr::from(math(&src, false))))
             }
-            Event::DisplayMath(src) => out_events.push(Event::Html(CowStr::from(math(&src, true)))),
+            // `<math display="block">` é conteúdo de frase válido: fica no parágrafo sem wrapper.
+            Event::DisplayMath(src) => {
+                out_events.push(Event::InlineHtml(CowStr::from(math(&src, true))))
+            }
             other => out_events.push(other),
         }
     }
@@ -367,7 +370,6 @@ fn math(src: &str, display: bool) -> String {
     };
     let mut out = String::new();
     match push_mathml(&mut out, parser, config) {
-        Ok(()) if display => format!("<div class=\"math-block\">{out}</div>"),
         Ok(()) => out,
         Err(_) => format!("<code class=\"math-error\">{}</code>", escape(src)),
     }
@@ -445,7 +447,9 @@ mod tests {
     fn matematica_em_mathml() {
         let d = render("Energia: $E = mc^2$\n\n$$\\int_0^1 x\\,dx$$");
         assert!(d.html.contains("<math"));
-        assert!(d.html.contains("math-block"));
+        assert!(d.html.contains("<math display=\"block\">"));
+        // Nada de bloco dentro de parágrafo (HTML inválido).
+        assert!(!d.html.contains("<div"));
     }
 
     #[test]

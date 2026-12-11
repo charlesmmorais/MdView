@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-11
+
+### Fixed
+
+- **Display math (`$$…$$`) fell apart in WebView2:** each symbol was stacked on its own line and fraction bars spanned the whole page. A CSS rule forced `display: block` on `<math>`, which turns off MathML layout in Chromium. Block formulas now keep the browser's native math layout, and are no longer wrapped in a `<div>` inside a paragraph (invalid HTML).
+
+### Added
+
+- `cargo run -p mdview-core --example math -- file.md` writes the full rendered page, to check output in any browser.
+
 ## [0.3.0] - 2026-12-11
 
 Rich content, still with **no scripts**: every feature below is rendered in Rust before the page is shown, and the page's Content-Security-Policy keeps blocking all scripts.
@@ -67,7 +77,8 @@ First public release. 🎉
 - Icon and version metadata embedded in the executable.
 - One-command installer (`install.ps1`) and x64 and ARM64 builds.
 
-[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/charlesmmorais/MdView/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/charlesmmorais/MdView/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/charlesmmorais/MdView/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/charlesmmorais/MdView/releases/tag/v0.1.0
