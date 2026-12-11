@@ -42,6 +42,7 @@ wry.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
+rfd = { version = "0.17", default-features = false }
 
 [build-dependencies]
 winresource = "0.1.34"

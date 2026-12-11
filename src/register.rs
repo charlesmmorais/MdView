@@ -94,6 +94,20 @@ pub fn register(lang: Lang) -> io::Result<bool> {
     Ok(true)
 }
 
+/// O MdView já está integrado ao Explorer, apontando para este executável?
+pub fn is_registered() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(format!(r"Software\Classes\{PROGID}\shell\open\command"))
+        .and_then(|k| k.get_value::<String, _>(""))
+        .is_ok_and(|cmd| {
+            cmd.to_lowercase()
+                .contains(&exe.to_string_lossy().to_lowercase())
+        })
+}
+
 pub fn unregister() -> io::Result<()> {
     let exe = std::env::current_exe()?;
     let exe_name = exe

@@ -51,7 +51,14 @@ impl Lang {
 /// Textos da interface. Os que contêm HTML estão marcados com `_html`.
 pub struct Strings {
     pub document_type: &'static str,
-    pub welcome_html: &'static str,
+    pub welcome_drop: &'static str,
+    pub drop_here: &'static str,
+    pub open_button: &'static str,
+    pub open_dialog_title: &'static str,
+    pub markdown_files: &'static str,
+    pub integrate_button: &'static str,
+    pub integrate_hint: &'static str,
+    pub ready_hint_html: &'static str,
     pub cannot_open: &'static str,
     pub unavailable: &'static str,
     pub registered_title: &'static str,
@@ -66,10 +73,15 @@ pub struct Strings {
 
 static EN: Strings = Strings {
     document_type: "Markdown Document",
-    welcome_html: "<h1>MdView</h1>\
-        <p>Drop a <code>.md</code> file onto this window.</p>\
-        <p>To open Markdown files with a double-click in File Explorer, run once:<br>\
-        <code>mdview.exe --register</code></p>",
+    welcome_drop: "Drop a Markdown file here, or",
+    drop_here: "Drop a Markdown file onto this window.",
+    open_button: "Open file…",
+    open_dialog_title: "Open Markdown file",
+    markdown_files: "Markdown files",
+    integrate_button: "Integrate with File Explorer",
+    integrate_hint: "Open .md files with a double-click and see them formatted in the File Explorer preview pane.",
+    ready_hint_html: "In File Explorer, double-click a <code>.md</code> file to open it, \
+        or select it and press <kbd>Alt</kbd>+<kbd>P</kbd> to preview it.",
     cannot_open: "Could not open the file",
     unavailable: "File unavailable",
     registered_title: "✓ Integrated with File Explorer",
@@ -89,10 +101,15 @@ static EN: Strings = Strings {
 
 static PT: Strings = Strings {
     document_type: "Documento Markdown",
-    welcome_html: "<h1>MdView</h1>\
-        <p>Arraste um arquivo <code>.md</code> para esta janela.</p>\
-        <p>Para abrir arquivos Markdown com duplo clique no Explorer, execute uma vez:<br>\
-        <code>mdview.exe --register</code></p>",
+    welcome_drop: "Arraste um arquivo Markdown para cá, ou",
+    drop_here: "Arraste um arquivo Markdown para esta janela.",
+    open_button: "Abrir arquivo…",
+    open_dialog_title: "Abrir arquivo Markdown",
+    markdown_files: "Arquivos Markdown",
+    integrate_button: "Integrar ao Explorador de Arquivos",
+    integrate_hint: "Abra arquivos .md com duplo clique e veja-os formatados no painel de visualização do Explorador.",
+    ready_hint_html: "No Explorador de Arquivos, dê dois cliques num <code>.md</code> para abri-lo, \
+        ou selecione-o e tecle <kbd>Alt</kbd>+<kbd>P</kbd> para ver a prévia.",
     cannot_open: "Não foi possível abrir o arquivo",
     unavailable: "Arquivo indisponível",
     registered_title: "✓ Integrado ao Explorer",
@@ -112,10 +129,15 @@ static PT: Strings = Strings {
 
 static ES: Strings = Strings {
     document_type: "Documento Markdown",
-    welcome_html: "<h1>MdView</h1>\
-        <p>Arrastra un archivo <code>.md</code> a esta ventana.</p>\
-        <p>Para abrir archivos Markdown con doble clic en el Explorador, ejecuta una vez:<br>\
-        <code>mdview.exe --register</code></p>",
+    welcome_drop: "Arrastra un archivo Markdown aquí, o",
+    drop_here: "Arrastra un archivo Markdown a esta ventana.",
+    open_button: "Abrir archivo…",
+    open_dialog_title: "Abrir archivo Markdown",
+    markdown_files: "Archivos Markdown",
+    integrate_button: "Integrar con el Explorador de archivos",
+    integrate_hint: "Abre archivos .md con doble clic y míralos con formato en el panel de vista previa del Explorador.",
+    ready_hint_html: "En el Explorador de archivos, haz doble clic en un <code>.md</code> para abrirlo, \
+        o selecciónalo y pulsa <kbd>Alt</kbd>+<kbd>P</kbd> para la vista previa.",
     cannot_open: "No se pudo abrir el archivo",
     unavailable: "Archivo no disponible",
     registered_title: "✓ Integrado con el Explorador",

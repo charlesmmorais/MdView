@@ -94,3 +94,17 @@ tr:nth-child(2n) td { background: color-mix(in srgb, var(--soft) 60%, transparen
 body.compact { padding: 16px 20px 32px; font-size: 14px; }
 body.compact h1 { font-size: 1.7em; }
 body.compact h2 { font-size: 1.35em; }
+
+/* Tela inicial */
+.msg .logo { width: 88px; height: 88px; margin-bottom: 4px; }
+.msg h1 { margin-top: .2em; }
+.msg hr { height: 1px; margin: 2em auto; max-width: 320px; }
+.msg .hint { color: var(--muted); font-size: .95em; }
+a.button {
+  display: inline-block; padding: .55em 1.3em; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--soft); color: var(--fg);
+  font-weight: 600; text-decoration: none; transition: background .15s, border-color .15s;
+}
+a.button:hover { text-decoration: none; border-color: var(--link); }
+a.button.primary { background: var(--link); border-color: var(--link); color: #fff; }
+a.button.primary:hover { filter: brightness(1.08); }

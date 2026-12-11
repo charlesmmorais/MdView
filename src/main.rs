@@ -41,8 +41,14 @@ addEventListener('keydown', e => {
   }
 });"#;
 
+/// Links internos da tela inicial (tratados aqui, sem scripts na página).
+const ACTION_OPEN: &str = "/__mdview/open";
+const ACTION_INTEGRATE: &str = "/__mdview/integrate";
+
 enum UserEvent {
     Open(PathBuf),
+    OpenDialog,
+    Integrate,
     Reload,
     Title(String),
     Close,
@@ -55,7 +61,7 @@ fn main() -> wry::Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let silent = args.iter().any(|a| a == "--silent");
     let arg = args.into_iter().find(|a| a != "--silent");
-    let mut home: Option<String> = None;
+    let home: Shared<String> = Arc::new(Mutex::new(welcome(lang)));
     let current: Shared<Option<PathBuf>> = Arc::new(Mutex::new(None));
 
     match arg.as_ref().and_then(|a| a.to_str()) {
@@ -64,13 +70,13 @@ fn main() -> wry::Result<()> {
             if silent {
                 std::process::exit(if ok { 0 } else { 1 });
             }
-            home = Some(page);
+            *home.lock().unwrap() = page;
         }
         Some(_) => {
             let p = PathBuf::from(arg.unwrap());
             match fs::canonicalize(&p) {
                 Ok(p) => *current.lock().unwrap() = Some(p),
-                Err(e) => home = Some(error_page(lang.t().cannot_open, &p, &e, lang)),
+                Err(e) => *home.lock().unwrap() = error_page(lang.t().cannot_open, &p, &e, lang),
             }
         }
         None => {}
@@ -102,8 +108,12 @@ fn main() -> wry::Result<()> {
     let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_background_color(background(window.theme() == Theme::Dark))
         .with_initialization_script(INIT_JS)
-        .with_custom_protocol(SCHEME.into(), move |_, req| {
-            protocol::serve(req.uri().path(), lang, false, home.as_deref())
+        .with_custom_protocol(SCHEME.into(), {
+            let home = home.clone();
+            move |_, req| {
+                let page = home.lock().unwrap().clone();
+                protocol::serve(req.uri().path(), lang, false, Some(&page))
+            }
         })
         .with_navigation_handler({
             let current = current.clone();
@@ -164,6 +174,19 @@ fn main() -> wry::Result<()> {
                 let _ = webview.reload();
             }
             Event::UserEvent(UserEvent::Title(t)) => window.set_title(&t),
+            Event::UserEvent(UserEvent::OpenDialog) => {
+                if let Some(p) = pick_file(lang) {
+                    let p = fs::canonicalize(&p).unwrap_or(p);
+                    window.set_title(&title_for(&p));
+                    let _ = webview.load_url(&path_to_url(&p));
+                    *current.lock().unwrap() = Some(p);
+                }
+            }
+            Event::UserEvent(UserEvent::Integrate) => {
+                let (_, page) = do_register(true, lang);
+                *home.lock().unwrap() = page;
+                let _ = webview.load_url(&format!("{}/", base_url()));
+            }
             Event::UserEvent(UserEvent::Open(p)) => {
                 let p = fs::canonicalize(&p).unwrap_or(p);
                 window.set_title(&title_for(&p));
@@ -180,6 +203,14 @@ fn on_navigate(
     current: &Shared<Option<PathBuf>>,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> bool {
+    let action = url
+        .strip_prefix(base_url())
+        .map(|p| p.split(['#', '?']).next().unwrap_or(p));
+    match action {
+        Some(ACTION_OPEN) => return proxy.send_event(UserEvent::OpenDialog).is_err(),
+        Some(ACTION_INTEGRATE) => return proxy.send_event(UserEvent::Integrate).is_err(),
+        _ => {}
+    }
     if protocol::is_internal(url) {
         if let Some(p) = protocol::path_of(url).filter(|p| is_markdown(p)) {
             let _ = proxy.send_event(UserEvent::Title(title_for(&p)));
@@ -213,6 +244,39 @@ fn spawn_watcher(current: Shared<Option<PathBuf>>, proxy: EventLoopProxy<UserEve
     });
 }
 
+/// Tela inicial: botão de abrir (Windows) e, se ainda não integrado, botão de integrar.
+fn welcome(lang: Lang) -> String {
+    #[cfg(windows)]
+    {
+        let open = format!("{}{ACTION_OPEN}", base_url());
+        let integrate = format!("{}{ACTION_INTEGRATE}", base_url());
+        render::welcome(
+            lang,
+            Some(&open),
+            (!register::is_registered()).then_some(integrate.as_str()),
+        )
+    }
+    #[cfg(not(windows))]
+    render::welcome(lang, None, None)
+}
+
+/// Janela padrão do sistema para escolher um arquivo Markdown.
+fn pick_file(lang: Lang) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let t = lang.t();
+        rfd::FileDialog::new()
+            .set_title(t.open_dialog_title)
+            .add_filter(t.markdown_files, &["md", "markdown", "mdown", "mkd", "mdx"])
+            .pick_file()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = lang;
+        None
+    }
+}
+
 fn title_for(p: &Path) -> String {
     format!("{} — {APP}", file_name(p))
 }
@@ -228,14 +292,16 @@ fn do_register(on: bool, lang: Lang) -> (bool, String) {
     let ok = result.is_ok();
     let body = match (on, result) {
         (true, Ok(preview)) => format!(
-            "<h1>{}</h1>{}{}",
+            "<h1>{}</h1>{}{}<p><a class=\"button primary\" href=\"{}{ACTION_OPEN}\">{}</a></p>",
             t.registered_title,
             t.registered_html,
             if preview {
                 t.preview_on_html
             } else {
                 t.preview_missing_html
-            }
+            },
+            base_url(),
+            t.open_button
         ),
         (false, Ok(_)) => format!("<h1>{}</h1>{}", t.unregistered_title, t.unregistered_html),
         (_, Err(e)) => format!(

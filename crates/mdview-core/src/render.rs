@@ -19,6 +19,36 @@ pub fn page(title: &str, markdown: &str, lang: Lang, compact: bool) -> String {
     )
 }
 
+/// Tela inicial. `open_url` e `integrate_url` são links internos tratados pelo
+/// aplicativo; `None` esconde o botão correspondente.
+pub fn welcome(lang: Lang, open_url: Option<&str>, integrate_url: Option<&str>) -> String {
+    let t = lang.t();
+    let mut html = String::from("<img class=\"logo\" src=\"data:image/svg+xml;base64,");
+    html.push_str(LOGO_SVG_B64);
+    html.push_str("\" alt=\"\"><h1>MdView</h1>");
+    match open_url {
+        Some(url) => html.push_str(&format!(
+            "<p>{}</p><p><a class=\"button primary\" href=\"{url}\">{}</a></p>",
+            t.welcome_drop, t.open_button
+        )),
+        None => html.push_str(&format!("<p>{}</p>", t.drop_here)),
+    }
+    match integrate_url {
+        Some(url) => html.push_str(&format!(
+            "<hr><p class=\"hint\">{}</p><p><a class=\"button\" href=\"{url}\">{}</a></p>",
+            t.integrate_hint, t.integrate_button
+        )),
+        None if cfg!(windows) => {
+            html.push_str(&format!("<p class=\"hint\">{}</p>", t.ready_hint_html))
+        }
+        None => {}
+    }
+    message("MdView", &html, lang)
+}
+
+/// Logotipo (mesmo desenho do ícone), embutido para a tela inicial.
+const LOGO_SVG_B64: &str = include_str!("logo.svg.b64");
+
 /// Página de mensagem (boas-vindas, erros, registro).
 pub fn message(title: &str, text_html: &str, lang: Lang) -> String {
     shell(
