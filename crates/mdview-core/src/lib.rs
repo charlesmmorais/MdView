@@ -37,6 +37,11 @@ pub fn system_dark() -> bool {
     false
 }
 
+/// Pasta de dados do MdView: `%LOCALAPPDATA%\\MdView`.
+pub fn data_dir() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(APP))
+}
+
 /// Pasta de dados do WebView2 (gravável mesmo quando o executável está em
 /// `Program Files` ou roda dentro do `prevhost.exe` do Explorer).
 pub fn webview_data_dir(kind: &str) -> Option<std::path::PathBuf> {
