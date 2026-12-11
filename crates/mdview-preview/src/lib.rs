@@ -72,9 +72,9 @@ use windows::Win32::{
             SIGDN_FILESYSPATH,
         },
         WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
-            PostMessageW, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
-            WNDCLASSW,
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, IsWindow,
+            MSG, PostMessageW, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
+            WM_APP, WNDCLASSW,
         },
     },
 };
@@ -349,6 +349,12 @@ fn build(id: u64, parent: isize, rect: RECT, source: Source) {
             )
         }
     };
+    let parent_ok = unsafe { IsWindow(Some(HWND(parent as *mut c_void))) }.as_bool();
+    log(&format!(
+        "#{id} parent={parent:#x} IsWindow={parent_ok} rect={}x{}",
+        rect.right - rect.left,
+        rect.bottom - rect.top
+    ));
     let dir = preview_data_dir();
     log(&format!("#{id} webview data: {dir:?}"));
     let mut context = WebContext::new(dir);
