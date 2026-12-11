@@ -1,0 +1,21 @@
+name: 🐞 Bug
+description: Algo não funciona como deveria
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu?
+      description: Descreva o problema e o que você esperava.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Como reproduzir
+      description: Se possível, anexe um trecho do `.md` que causa o problema.
+  - type: input
+    id: version
+    attributes:
+      label: Versão do MdView e do Windows
+      placeholder: "MdView 0.1.0 · Windows 11 24H2 x64"

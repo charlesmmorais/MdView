@@ -1,0 +1,14 @@
+name: ✨ Sugestão
+description: Ideia de melhoria ou novo recurso
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Qual é a ideia?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Por que seria útil?
