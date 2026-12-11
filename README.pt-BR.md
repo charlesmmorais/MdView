@@ -85,7 +85,7 @@ O script baixa a última versão para a sua arquitetura (x64 ou ARM64), instala 
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\MdView\mdview.exe" --unregister
-Stop-Process -Name prevhost -ErrorAction SilentlyContinue   # libera a DLL da prévia
+Get-Process dllhost -EA SilentlyContinue | Where-Object { $_.Modules.FileName -like '*mdview_preview.dll' } | Stop-Process -Force   # libera a DLL da prévia
 Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\MdView", "$env:LOCALAPPDATA\MdView"
 ```
 
@@ -113,7 +113,7 @@ arquivo.md ──► pulldown-cmark ──► HTML + CSS embutido ──► WebV
 
 - **[pulldown-cmark]** converte o Markdown (GFM) em HTML. Os títulos ganham `id` no estilo do GitHub, para que links `#secao` funcionem.
 - **[wry]** e **[tao]** abrem uma janela nativa com o WebView2 do sistema. Nada de Electron nem navegador embutido.
-- **`mdview_preview.dll`** é um manipulador de prévia COM (`IPreviewHandler`, `IInitializeWithFile`) feito com o crate [windows]. O Explorer o carrega no `prevhost.exe`, e ele hospeda um WebView2 filho com o mesmo renderizador.
+- **`mdview_preview.dll`** é um manipulador de prévia COM (`IPreviewHandler`, `IInitializeWithFile`) feito com o crate [windows]. O Explorer o carrega num hospedeiro COM `dllhost.exe`, onde uma thread de interface própria hospeda um WebView2 filho com o mesmo renderizador.
 - Um **protocolo próprio** (`mdv://`) entrega a página renderizada e os arquivos relativos ao documento, com CSP que impede a execução de scripts.
 - Uma **thread de vigilância** compara a data de modificação do arquivo e recarrega a página quando ela muda.
 - A **integração com o Explorer** registra o ProgId `MdView.Markdown` e o manipulador de prévia em `HKCU\Software\Classes`.

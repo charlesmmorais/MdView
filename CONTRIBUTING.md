@@ -20,6 +20,10 @@ Interface text lives in [`crates/mdview-core/src/i18n.rs`](crates/mdview-core/sr
 
 ### Testing the preview pane
 
-The preview handler runs inside `prevhost.exe`. After rebuilding `mdview_preview.dll`, stop that process (`Stop-Process -Name prevhost`) so File Explorer loads the new version.
+The preview handler runs inside a `dllhost.exe` COM surrogate and logs to `%LOCALAPPDATA%\MdView\preview.log`. After rebuilding `mdview_preview.dll`, stop the `dllhost.exe` that has it loaded so File Explorer loads the new version:
+
+```powershell
+Get-Process dllhost | Where-Object { $_.Modules.FileName -like '*mdview_preview.dll' } | Stop-Process -Force
+```
 
 Project principles: **simple, efficient and elegant**. Prefer few dependencies, a small binary and no required configuration.

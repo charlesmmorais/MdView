@@ -23,8 +23,10 @@ if (-not $asset) {
 $zip = Join-Path $env:TEMP $asset.name
 Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing
 
-# Release files in use: the app and the Explorer preview host.
-Get-Process mdview, prevhost -ErrorAction SilentlyContinue | Stop-Process -Force
+# Release files in use: the app and the preview host (a dllhost.exe with our DLL loaded).
+Get-Process mdview -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process dllhost, prevhost -ErrorAction SilentlyContinue |
+    Where-Object { $_.Modules.FileName -like '*mdview_preview.dll' } | Stop-Process -Force
 Start-Sleep -Milliseconds 300
 
 New-Item -ItemType Directory -Force $dest | Out-Null

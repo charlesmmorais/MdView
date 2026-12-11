@@ -85,7 +85,7 @@ The script downloads the latest release for your architecture (x64 or ARM64), in
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\MdView\mdview.exe" --unregister
-Stop-Process -Name prevhost -ErrorAction SilentlyContinue   # releases the preview DLL
+Get-Process dllhost -EA SilentlyContinue | Where-Object { $_.Modules.FileName -like '*mdview_preview.dll' } | Stop-Process -Force   # releases the preview DLL
 Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\MdView", "$env:LOCALAPPDATA\MdView"
 ```
 
@@ -113,7 +113,7 @@ file.md ──► pulldown-cmark ──► HTML + embedded CSS ──► WebView
 
 - **[pulldown-cmark]** turns GitHub Flavored Markdown into HTML. Headings get GitHub-style `id`s so `#section` links work.
 - **[wry]** and **[tao]** open a native window backed by the system WebView2. No Electron, no bundled browser.
-- **`mdview_preview.dll`** is a COM preview handler (`IPreviewHandler`, `IInitializeWithFile`) built with the [windows] crate. File Explorer loads it in `prevhost.exe` and it hosts a child WebView2 with the same renderer.
+- **`mdview_preview.dll`** is a COM preview handler (`IPreviewHandler`, `IInitializeWithFile`) built with the [windows] crate. File Explorer loads it in a `dllhost.exe` COM surrogate, where its own UI thread hosts a child WebView2 with the same renderer.
 - A **custom protocol** (`mdv://`) serves the rendered page and the document's relative files, with a CSP that blocks scripts.
 - A **watcher thread** checks the file's modification time and reloads the page when it changes.
 - **File Explorer integration** registers the `MdView.Markdown` ProgId and the preview handler under `HKCU\Software\Classes`.

@@ -13,8 +13,10 @@ const PREVIEW_DLL: &str = "mdview_preview.dll";
 const PREVIEW_NAME: &str = "MdView Markdown Preview";
 /// Chave padrão do Windows para manipuladores de prévia.
 const PREVIEW_SHELLEX: &str = r"shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}";
-/// Processo hospedeiro de prévias de 64 bits (prevhost.exe).
-const PREVHOST_APPID: &str = "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}";
+/// AppID próprio da prévia: `DllSurrogate` vazio faz o COM hospedar a DLL no
+/// `dllhost.exe`, em integridade normal. O `prevhost.exe` padrão roda em baixa
+/// integridade, onde o WebView2 não consegue criar sua janela.
+const PREVIEW_APPID: &str = "{EF02E8CD-407A-474B-B715-C66F2B56D192}";
 const PREVIEW_HANDLERS: &str = r"Software\Microsoft\Windows\CurrentVersion\PreviewHandlers";
 
 /// Registra o MdView. Retorna `true` se a prévia também foi registrada.
@@ -71,9 +73,11 @@ pub fn register(lang: Lang) -> io::Result<bool> {
     let (clsid, _) = classes.create_subkey(format!(r"CLSID\{PREVIEW_CLSID}"))?;
     clsid.set_value("", &PREVIEW_NAME)?;
     clsid.set_value("DisplayName", &PREVIEW_NAME)?;
-    clsid.set_value("AppID", &PREVHOST_APPID)?;
-    // Roda no prevhost com integridade média, para o WebView2 poder gravar seus dados.
-    clsid.set_value("DisableLowILProcessIsolation", &1u32)?;
+    clsid.set_value("AppID", &PREVIEW_APPID)?;
+    let _ = clsid.delete_value("DisableLowILProcessIsolation"); // resquício da 0.2 de testes
+    let (appid, _) = classes.create_subkey(format!(r"AppID\{PREVIEW_APPID}"))?;
+    appid.set_value("", &PREVIEW_NAME)?;
+    appid.set_value("DllSurrogate", &"")?;
     let (server, _) = clsid.create_subkey("InprocServer32")?;
     server.set_value("", &dll.to_string_lossy().as_ref())?;
     server.set_value("ThreadingModel", &"Apartment")?;
@@ -102,6 +106,7 @@ pub fn unregister() -> io::Result<()> {
     let _ = classes.delete_subkey_all(PROGID);
     let _ = classes.delete_subkey_all(format!(r"Applications\{exe_name}"));
     let _ = classes.delete_subkey_all(format!(r"CLSID\{PREVIEW_CLSID}"));
+    let _ = classes.delete_subkey_all(format!(r"AppID\{PREVIEW_APPID}"));
     if let Ok(h) = hkcu.open_subkey_with_flags(PREVIEW_HANDLERS, KEY_ALL_ACCESS) {
         let _ = h.delete_value(PREVIEW_CLSID);
     }
