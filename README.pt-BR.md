@@ -5,7 +5,8 @@
 # MdView
 
 **Visualizador de Markdown leve, rápido e elegante para Windows.**<br>
-Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o documento formatado.
+Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o documento formatado.<br>
+Cada documento ganha até uma miniatura da primeira página, e a busca do Windows encontra texto dentro dele.
 
 [English](README.md) · **Português**
 
@@ -30,6 +31,8 @@ Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o doc
 | | |
 |---|---|
 | 👁️ **Painel de visualização** | Selecione um `.md` no Explorer e veja o documento formatado no painel de visualização (<kbd>Alt</kbd>+<kbd>P</kbd>), sem abrir janela. |
+| 🖼️ **Miniaturas** | No Explorer (Ícones grandes), cada `.md` mostra a própria primeira página — título, cabeçalhos, tabelas, código e até diagramas — para reconhecer o documento de relance. |
+| 🔎 **Busca no conteúdo** | Opcional: faz o menu Iniciar e o Explorer encontrarem palavras *dentro* dos seus `.md`. |
 | ⚡ **Instantâneo** | Executável nativo e pequeno, sem runtime nem navegador embutido. Abre antes de você piscar. |
 | 🎨 **Elegante** | Tipografia Segoe UI Variable e Cascadia Code, tema claro ou escuro seguindo o Windows. |
 | 🌍 **Fala o seu idioma** | Interface em português, inglês ou espanhol, de acordo com o idioma do Windows. |
@@ -54,6 +57,12 @@ Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o doc
 | <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / roda do mouse | Zoom |
 | <kbd>F5</kbd> | Recarregar |
 
+### Miniaturas no Explorer
+
+<p align="center"><img src="assets/thumbnails.png" alt="Miniaturas desenhadas pelo MdView para três documentos Markdown"></p>
+
+As miniaturas são desenhadas em Rust puro (sem motor de navegador), em poucos milissegundos cada, com as fontes do sistema. Os diagramas usam o mesmo renderizador SVG do visualizador.
+
 ## Instalação
 
 ### Instalador (recomendado)
@@ -61,7 +70,9 @@ Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o doc
 1. Baixe o **`MdView-…-setup-x64.exe`** em [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest) (`arm64` para Windows em ARM).
 2. Execute e clique em **Avançar**. Não precisa de administrador.
 
-Pronto: arquivos `.md` abrem com duplo clique, o painel de visualização do Explorer (<kbd>Alt</kbd>+<kbd>P</kbd>) mostra o documento formatado e o MdView aparece no Menu Iniciar. Para desinstalar, use **Configurações → Aplicativos**, como qualquer programa.
+Pronto: arquivos `.md` abrem com duplo clique, o painel de visualização do Explorer (<kbd>Alt</kbd>+<kbd>P</kbd>) mostra o documento formatado, as miniaturas mostram a primeira página de cada documento e o MdView aparece no Menu Iniciar. Para desinstalar, use **Configurações → Aplicativos**, como qualquer programa.
+
+**Busca no conteúdo (opcional):** marque *"Permitir que a busca do Windows encontre texto dentro dos .md"* na última tela do instalador, ou clique em **Ativar busca no conteúdo** na tela inicial do MdView. Pede permissão de administrador uma vez, porque o indexador do Windows só lê configurações da máquina inteira.
 
 > [!NOTE]
 > Se outro programa já abre `.md` por padrão, o Windows protege essa escolha. Clique com o botão direito num `.md` e escolha **Abrir com → Escolher outro aplicativo → MdView → Sempre**.
@@ -101,6 +112,8 @@ mdview <arquivo.md>     abre o arquivo
 mdview                  abre a janela vazia (arraste um .md para ela)
 mdview --register       integra ao Explorer (abrir com + painel de visualização)
 mdview --unregister     remove a integração
+mdview --enable-search  faz a busca do Windows indexar o conteúdo dos .md (pede administrador)
+mdview --disable-search desfaz o anterior
                         (com --silent, sem abrir janela)
 ```
 
@@ -123,7 +136,9 @@ arquivo.md ──► pulldown-cmark ──► HTML + CSS embutido ──► WebV
 - **`mdview_preview.dll`** é um manipulador de prévia COM (`IPreviewHandler`, `IInitializeWithFile`) feito com o crate [windows]. O Explorer o carrega num hospedeiro COM `dllhost.exe`, onde uma thread de interface própria hospeda um WebView2 filho com o mesmo renderizador.
 - Um **protocolo próprio** (`mdv://`) entrega a página renderizada e os arquivos relativos ao documento, com CSP que impede a execução de scripts.
 - Uma **thread de vigilância** compara a data de modificação do arquivo e recarrega a página quando ela muda.
-- A **integração com o Explorer** registra o ProgId `MdView.Markdown` e o manipulador de prévia em `HKCU\Software\Classes`.
+- As **miniaturas** vêm do `mdview-thumb`, que monta a primeira página em Rust puro: texto com [fontdue], formas com tiny-skia e diagramas rasterizados com [resvg]. A DLL as expõe como um `IThumbnailProvider`, que o Explorer roda num processo isolado.
+- A **busca no conteúdo** registra para `.md` o filtro de texto puro do próprio Windows (`PersistentHandler`) em `HKLM`, para o indexador ler os arquivos como texto.
+- A **integração com o Explorer** registra o ProgId `MdView.Markdown`, o manipulador de prévia e o provedor de miniaturas em `HKCU\Software\Classes`.
 
 ```text
 src/                         mdview.exe: janela, eventos, recarga ao vivo
@@ -132,7 +147,8 @@ crates/mdview-core/          compartilhado entre o app e a prévia
   render.rs · style.css      Markdown → HTML, sumário, código, fórmulas, diagramas, tema claro/escuro
   protocol.rs                protocolo mdv://
   i18n.rs                    português, inglês e espanhol
-crates/mdview-preview/       mdview_preview.dll: manipulador de prévia COM
+crates/mdview-thumb/         miniaturas da primeira página em Rust puro
+crates/mdview-preview/       mdview_preview.dll: prévia e provedor de miniaturas (COM)
 ```
 
 ## Compilar a partir do código
@@ -154,7 +170,9 @@ Para publicar uma versão, crie uma tag `vX.Y.Z`. O workflow [`release.yml`](.gi
 - [x] Interface em vários idiomas (0.2)
 - [x] Instalador para usuários comuns (0.2)
 - [x] Realce de sintaxe, sumário, fórmulas e diagramas Mermaid, tudo sem scripts (0.3)
-- [ ] Versões para Linux e macOS (0.4)
+- [x] Miniaturas no Explorer e busca do Windows no conteúdo (0.4)
+- [ ] Comparar duas versões de um documento com marcas de revisão
+- [ ] Versões para Linux e macOS
 - [ ] Assinatura de código (fim dos avisos do SmartScreen)
 - [ ] Busca no documento e exportar para PDF pela barra de ferramentas
 
@@ -164,7 +182,7 @@ Sugestões e contribuições são bem-vindas. Veja o [CONTRIBUTING](CONTRIBUTING
 
 [MIT](LICENSE) © 2026 Charles Morais Magalhães
 
-O MdView se apoia em ótimos projetos de código aberto: [pulldown-cmark], [syntect], [pulldown-latex], [mermaid-rs-renderer] (MIT) e [wry], [tao], [windows] (MIT / Apache-2.0).
+O MdView se apoia em ótimos projetos de código aberto: [pulldown-cmark], [syntect], [pulldown-latex], [mermaid-rs-renderer], [fontdue] (MIT), [resvg] (Apache-2.0 / MIT) e [wry], [tao], [windows] (MIT / Apache-2.0).
 
 [pulldown-cmark]: https://crates.io/crates/pulldown-cmark
 [wry]: https://crates.io/crates/wry
@@ -173,3 +191,5 @@ O MdView se apoia em ótimos projetos de código aberto: [pulldown-cmark], [synt
 [syntect]: https://crates.io/crates/syntect
 [pulldown-latex]: https://crates.io/crates/pulldown-latex
 [mermaid-rs-renderer]: https://crates.io/crates/mermaid-rs-renderer
+[fontdue]: https://crates.io/crates/fontdue
+[resvg]: https://crates.io/crates/resvg

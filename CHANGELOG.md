@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- **Thumbnails in File Explorer:** with *Large icons*, every `.md` file shows its first page — title, headings, paragraphs, lists and task lists, tables, quotes, code blocks, formulas and Mermaid diagrams. Drawn in pure Rust by the new `mdview-thumb` crate ([fontdue], tiny-skia, [resvg]) with the system fonts, in a few milliseconds per file, and exposed as an `IThumbnailProvider` in `mdview_preview.dll`.
+- **Content search (optional):** Windows Search can index the text of `.md` files (Windows' plain-text filter registered as `PersistentHandler`). Turn it on from the installer's last page, from the **Enable content search** button on the start page, or with `mdview --enable-search`; it asks for administrator permission once. `--disable-search` undoes it, and uninstalling cleans it up (asking for permission only if it was enabled).
+- File Explorer is notified when associations change, so icons, previews and thumbnails refresh without signing out.
+- `cargo run -p mdview-thumb --example thumb -- file.md out.png [height]` renders a thumbnail to PNG.
+
+[fontdue]: https://crates.io/crates/fontdue
+[resvg]: https://crates.io/crates/resvg
+
 ## [0.3.1] - 2026-12-11
 
 ### Fixed
@@ -77,7 +89,8 @@ First public release. 🎉
 - Icon and version metadata embedded in the executable.
 - One-command installer (`install.ps1`) and x64 and ARM64 builds.
 
-[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/charlesmmorais/MdView/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/charlesmmorais/MdView/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/charlesmmorais/MdView/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/charlesmmorais/MdView/compare/v0.1.0...v0.2.0

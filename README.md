@@ -5,7 +5,8 @@
 # MdView
 
 **A lightweight, fast and elegant Markdown viewer for Windows.**<br>
-Double-click a `.md` file, or just select it in File Explorer, and read it beautifully formatted.
+Double-click a `.md` file, or just select it in File Explorer, and read it beautifully formatted.<br>
+Every document even gets a thumbnail of its first page, and Windows Search can find text inside it.
 
 **English** · [Português](README.pt-BR.md)
 
@@ -30,6 +31,8 @@ Double-click a `.md` file, or just select it in File Explorer, and read it beaut
 | | |
 |---|---|
 | 👁️ **Preview pane** | Select a `.md` file in File Explorer and see it rendered in the preview pane (<kbd>Alt</kbd>+<kbd>P</kbd>), with no window to open. |
+| 🖼️ **Thumbnails** | In File Explorer (Large icons), each `.md` shows its own first page — title, headings, tables, code and even diagrams — so you recognize documents at a glance. |
+| 🔎 **Content search** | Optional: lets the Start menu and File Explorer find words *inside* your `.md` files. |
 | ⚡ **Instant** | A small native executable, no runtime, no bundled browser. It opens before you blink. |
 | 🎨 **Elegant** | Segoe UI Variable and Cascadia Code typography, light or dark theme following Windows. |
 | 🌍 **Speaks your language** | Interface in English, Portuguese or Spanish, following the Windows display language. |
@@ -54,6 +57,12 @@ Double-click a `.md` file, or just select it in File Explorer, and read it beaut
 | <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / mouse wheel | Zoom |
 | <kbd>F5</kbd> | Reload |
 
+### Thumbnails in File Explorer
+
+<p align="center"><img src="assets/thumbnails.png" alt="Thumbnails drawn by MdView for three Markdown documents"></p>
+
+Thumbnails are drawn in pure Rust (no browser engine), in a few milliseconds each, with the system fonts. Diagrams use the same SVG renderer as the viewer.
+
 ## Install
 
 ### Installer (recommended)
@@ -61,7 +70,9 @@ Double-click a `.md` file, or just select it in File Explorer, and read it beaut
 1. Download **`MdView-…-setup-x64.exe`** from [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest) (`arm64` for Windows on ARM).
 2. Run it and click **Next**. No admin rights needed.
 
-That's it: `.md` files open with a double-click, the File Explorer preview pane (<kbd>Alt</kbd>+<kbd>P</kbd>) shows them formatted, and MdView appears in the Start menu. Uninstall it from **Settings → Apps** like any other app.
+That's it: `.md` files open with a double-click, the File Explorer preview pane (<kbd>Alt</kbd>+<kbd>P</kbd>) shows them formatted, thumbnails show each document's first page, and MdView appears in the Start menu. Uninstall it from **Settings → Apps** like any other app.
+
+**Content search (optional):** tick *"Let Windows Search find text inside .md files"* on the installer's last page, or click **Enable content search** on MdView's start page. It asks for administrator permission once, because the Windows indexer only reads machine-wide settings.
 
 > [!NOTE]
 > If another app is already the default for `.md` files, Windows protects that choice. Right-click a `.md` file and choose **Open with → Choose another app → MdView → Always**.
@@ -101,6 +112,8 @@ mdview <file.md>        open a file
 mdview                  open an empty window (drop a .md file onto it)
 mdview --register       integrate with File Explorer (open with + preview pane)
 mdview --unregister     remove the integration
+mdview --enable-search  let Windows Search index .md contents (asks for admin)
+mdview --disable-search undo the above
                         (add --silent to skip the window)
 ```
 
@@ -123,7 +136,9 @@ file.md ──► pulldown-cmark ──► HTML + embedded CSS ──► WebView
 - **`mdview_preview.dll`** is a COM preview handler (`IPreviewHandler`, `IInitializeWithFile`) built with the [windows] crate. File Explorer loads it in a `dllhost.exe` COM surrogate, where its own UI thread hosts a child WebView2 with the same renderer.
 - A **custom protocol** (`mdv://`) serves the rendered page and the document's relative files, with a CSP that blocks scripts.
 - A **watcher thread** checks the file's modification time and reloads the page when it changes.
-- **File Explorer integration** registers the `MdView.Markdown` ProgId and the preview handler under `HKCU\Software\Classes`.
+- **Thumbnails** come from `mdview-thumb`, which lays out the first page in pure Rust: text with [fontdue], shapes with tiny-skia and diagrams rasterized with [resvg]. The DLL exposes it as an `IThumbnailProvider` that File Explorer runs in an isolated process.
+- **Content search** registers Windows' built-in plain-text filter (`PersistentHandler`) for `.md` in `HKLM`, so the indexer reads the files as text.
+- **File Explorer integration** registers the `MdView.Markdown` ProgId, the preview handler and the thumbnail provider under `HKCU\Software\Classes`.
 
 ```text
 src/                         mdview.exe: window, events, live reload
@@ -132,7 +147,8 @@ crates/mdview-core/          shared by the app and the preview
   render.rs · style.css      Markdown → HTML, TOC, code, math, diagrams, light/dark theme
   protocol.rs                mdv:// protocol
   i18n.rs                    English, Portuguese and Spanish
-crates/mdview-preview/       mdview_preview.dll: COM preview handler
+crates/mdview-thumb/         first-page thumbnails in pure Rust
+crates/mdview-preview/       mdview_preview.dll: preview pane and thumbnail provider (COM)
 ```
 
 ## Building from source
@@ -154,7 +170,9 @@ To publish a release, create a `vX.Y.Z` tag. The [`release.yml`](.github/workflo
 - [x] Interface in multiple languages (0.2)
 - [x] Installer for everyday users (0.2)
 - [x] Syntax highlighting, table of contents, math and Mermaid diagrams, all without scripts (0.3)
-- [ ] Linux and macOS builds (0.4)
+- [x] File Explorer thumbnails and Windows Search content indexing (0.4)
+- [ ] Compare two versions of a document with tracked changes (redline)
+- [ ] Linux and macOS builds
 - [ ] Code signing (no more SmartScreen warnings)
 - [ ] Search inside the document and export to PDF from the toolbar
 
@@ -164,7 +182,7 @@ Suggestions and contributions are welcome. See [CONTRIBUTING](CONTRIBUTING.md).
 
 [MIT](LICENSE) © 2026 Charles Morais Magalhães
 
-MdView stands on great open-source work: [pulldown-cmark], [syntect], [pulldown-latex], [mermaid-rs-renderer] (MIT) and [wry], [tao], [windows] (MIT / Apache-2.0).
+MdView stands on great open-source work: [pulldown-cmark], [syntect], [pulldown-latex], [mermaid-rs-renderer], [fontdue] (MIT), [resvg] (Apache-2.0 / MIT) and [wry], [tao], [windows] (MIT / Apache-2.0).
 
 [pulldown-cmark]: https://crates.io/crates/pulldown-cmark
 [wry]: https://crates.io/crates/wry
@@ -173,3 +191,5 @@ MdView stands on great open-source work: [pulldown-cmark], [syntect], [pulldown-
 [syntect]: https://crates.io/crates/syntect
 [pulldown-latex]: https://crates.io/crates/pulldown-latex
 [mermaid-rs-renderer]: https://crates.io/crates/mermaid-rs-renderer
+[fontdue]: https://crates.io/crates/fontdue
+[resvg]: https://crates.io/crates/resvg
