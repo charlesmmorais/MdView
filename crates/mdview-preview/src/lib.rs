@@ -16,7 +16,8 @@
 //! pode, porque está esperando por nós: travamento.
 //!
 //! Por isso os métodos COM só registram o pedido e retornam na hora; o trabalho
-//! real roda num temporizador da própria thread (STA do `prevhost`), logo depois.
+//! real roda logo depois, quando uma janela de mensagens própria da DLL (invisível,
+//! na mesma thread STA do `prevhost`) recebe o aviso `WM_RUN_JOBS`.
 #![cfg(windows)]
 #![allow(non_snake_case)]
 
@@ -39,10 +40,14 @@ use std::{
 use windows::Win32::{
     Foundation::{
         CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_FAIL, E_INVALIDARG, E_NOTIMPL,
-        E_POINTER, E_UNEXPECTED, HWND, RECT, S_FALSE,
+        E_POINTER, E_UNEXPECTED, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, RECT, S_FALSE, WPARAM,
     },
     System::{
         Com::{CoTaskMemFree, IClassFactory, IClassFactory_Impl, IStream},
+        LibraryLoader::{
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            GetModuleHandleExW,
+        },
         Ole::{IObjectWithSite, IObjectWithSite_Impl, IOleWindow, IOleWindow_Impl},
     },
     UI::{
@@ -56,12 +61,15 @@ use windows::Win32::{
             },
             SIGDN_FILESYSPATH,
         },
-        WindowsAndMessaging::{KillTimer, MSG, SetTimer},
+        WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, HWND_MESSAGE, MSG, PostMessageW, RegisterClassW,
+            WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSW,
+        },
     },
 };
 use windows_core::{
     BOOL, ComObject, Error, GUID, HRESULT, IUnknown, IUnknownImpl, Interface, PCWSTR, Ref, Result,
-    implement,
+    implement, w,
 };
 use wry::{
     NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewExtWindows,
@@ -113,18 +121,92 @@ enum Job {
     Destroy(WebView, Option<WebContext>),
 }
 
+const WM_RUN_JOBS: u32 = WM_APP + 0x4D44; // "MD"
+
 thread_local! {
     static JOBS: RefCell<VecDeque<Job>> = const { RefCell::new(VecDeque::new()) };
+    static PUMP: Cell<HWND> = Cell::new(HWND::default());
 }
 
 fn schedule(job: Job) {
     JOBS.with(|q| q.borrow_mut().push_back(job));
-    // Temporizador de thread: dispara assim que o laço de mensagens do prevhost voltar.
-    unsafe { SetTimer(None, 0, 0, Some(run_jobs)) };
+    match pump_window() {
+        Some(hwnd) => {
+            if let Err(e) = unsafe { PostMessageW(Some(hwnd), WM_RUN_JOBS, WPARAM(0), LPARAM(0)) } {
+                log(&format!("PostMessage failed: {e}"));
+            }
+        }
+        None => log("no pump window"),
+    }
 }
 
-unsafe extern "system" fn run_jobs(_: HWND, _: u32, id: usize, _: u32) {
-    let _ = unsafe { KillTimer(None, id) };
+/// Janela invisível (somente mensagens) desta thread, criada na primeira vez.
+fn pump_window() -> Option<HWND> {
+    let existing = PUMP.with(Cell::get);
+    if !existing.is_invalid() {
+        return Some(existing);
+    }
+    unsafe {
+        let mut module = HMODULE::default();
+        let flags =
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+        if let Err(e) =
+            GetModuleHandleExW(flags, PCWSTR(pump_proc as usize as *const u16), &mut module)
+        {
+            log(&format!("GetModuleHandleEx failed: {e}"));
+            return None;
+        }
+        let instance = HINSTANCE(module.0);
+        let class = w!("MdViewPreviewPump");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(pump_proc),
+            hInstance: instance,
+            lpszClassName: class,
+            ..Default::default()
+        };
+        RegisterClassW(&wc); // 0 se a classe já existe: tudo bem
+        let created = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            class,
+            w!("MdView"),
+            WINDOW_STYLE(0),
+            0,
+            0,
+            0,
+            0,
+            Some(HWND_MESSAGE),
+            None,
+            Some(instance),
+            None,
+        );
+        match created {
+            Ok(hwnd) => {
+                PUMP.with(|p| p.set(hwnd));
+                log("pump window created");
+                Some(hwnd)
+            }
+            Err(e) => {
+                log(&format!("CreateWindowEx failed: {e}"));
+                None
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn pump_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if msg == WM_RUN_JOBS {
+        run_jobs();
+        return LRESULT(0);
+    }
+    unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+fn run_jobs() {
     // O empréstimo da fila é curto: os trabalhos podem processar mensagens e reentrar aqui.
     while let Some(job) = JOBS.with(|q| q.borrow_mut().pop_front()) {
         match job {
@@ -138,6 +220,22 @@ unsafe extern "system" fn run_jobs(_: HWND, _: u32, id: usize, _: u32) {
             }
         }
     }
+}
+
+/// Pasta de dados do WebView2 em que este processo consegue gravar. O `prevhost`
+/// pode rodar em baixa integridade, que só grava em `LocalLow`.
+fn preview_data_dir() -> Option<PathBuf> {
+    let low = std::env::var_os("USERPROFILE")
+        .map(|h| PathBuf::from(h).join(r"AppData\LocalLow\MdView\WebView2\Preview"));
+    [webview_data_dir("Preview"), low]
+        .into_iter()
+        .flatten()
+        .find(|dir| {
+            let probe = dir.join(".probe");
+            std::fs::create_dir_all(dir).is_ok()
+                && std::fs::write(&probe, b"ok").is_ok()
+                && std::fs::remove_file(&probe).is_ok()
+        })
 }
 
 // ───────────────────────── objeto de prévia ─────────────────────────
@@ -233,7 +331,9 @@ impl Preview {
                 )
             }
         };
-        let mut context = WebContext::new(webview_data_dir("Preview"));
+        let data_dir = preview_data_dir();
+        log(&format!("webview data: {data_dir:?}"));
+        let mut context = WebContext::new(data_dir);
         let result = WebViewBuilder::new_with_web_context(&mut context)
             .with_bounds(bounds(rect))
             .with_background_color(background(system_dark()))
