@@ -7,7 +7,10 @@
 //!   mdview --register      integra ao Explorer (duplo clique e painel de visualização)
 //!   mdview --unregister    remove a integração
 //!
-//! Com `--silent`, `--register` e `--unregister` não abrem janela (uso pelo instalador);
+//!   mdview --enable-search   faz a busca do Windows indexar o conteúdo dos .md (pede administrador)
+//!   mdview --disable-search  desfaz o anterior
+//!
+//! Com `--silent`, esses comandos não abrem janela (uso pelo instalador);
 //! o código de saída indica sucesso (0) ou falha (1).
 
 #[cfg(windows)]
@@ -44,11 +47,13 @@ addEventListener('keydown', e => {
 /// Links internos da tela inicial (tratados aqui, sem scripts na página).
 const ACTION_OPEN: &str = "/__mdview/open";
 const ACTION_INTEGRATE: &str = "/__mdview/integrate";
+const ACTION_SEARCH: &str = "/__mdview/search";
 
 enum UserEvent {
     Open(PathBuf),
     OpenDialog,
     Integrate,
+    EnableSearch,
     Reload,
     Title(String),
     Close,
@@ -67,6 +72,13 @@ fn main() -> wry::Result<()> {
     match arg.as_ref().and_then(|a| a.to_str()) {
         Some(flag @ ("--register" | "--unregister")) => {
             let (ok, page) = do_register(flag == "--register", lang);
+            if silent {
+                std::process::exit(if ok { 0 } else { 1 });
+            }
+            *home.lock().unwrap() = page;
+        }
+        Some(flag @ ("--enable-search" | "--disable-search")) => {
+            let (ok, page) = do_search(flag == "--enable-search", lang);
             if silent {
                 std::process::exit(if ok { 0 } else { 1 });
             }
@@ -187,6 +199,11 @@ fn main() -> wry::Result<()> {
                 *home.lock().unwrap() = page;
                 let _ = webview.load_url(&format!("{}/", base_url()));
             }
+            Event::UserEvent(UserEvent::EnableSearch) => {
+                let (_, page) = do_search(true, lang);
+                *home.lock().unwrap() = page;
+                let _ = webview.load_url(&format!("{}/", base_url()));
+            }
             Event::UserEvent(UserEvent::Open(p)) => {
                 let p = fs::canonicalize(&p).unwrap_or(p);
                 window.set_title(&title_for(&p));
@@ -209,6 +226,7 @@ fn on_navigate(
     match action {
         Some(ACTION_OPEN) => return proxy.send_event(UserEvent::OpenDialog).is_err(),
         Some(ACTION_INTEGRATE) => return proxy.send_event(UserEvent::Integrate).is_err(),
+        Some(ACTION_SEARCH) => return proxy.send_event(UserEvent::EnableSearch).is_err(),
         _ => {}
     }
     if protocol::is_internal(url) {
@@ -244,20 +262,23 @@ fn spawn_watcher(current: Shared<Option<PathBuf>>, proxy: EventLoopProxy<UserEve
     });
 }
 
-/// Tela inicial: botão de abrir (Windows) e, se ainda não integrado, botão de integrar.
+/// Tela inicial: botão de abrir (Windows) e, conforme o estado, botão de integrar
+/// ao Explorer ou de ativar a busca no conteúdo.
 fn welcome(lang: Lang) -> String {
     #[cfg(windows)]
     {
         let open = format!("{}{ACTION_OPEN}", base_url());
         let integrate = format!("{}{ACTION_INTEGRATE}", base_url());
+        let search = format!("{}{ACTION_SEARCH}", base_url());
         render::welcome(
             lang,
             Some(&open),
             (!register::is_registered()).then_some(integrate.as_str()),
+            (!register::search_enabled()).then_some(search.as_str()),
         )
     }
     #[cfg(not(windows))]
-    render::welcome(lang, None, None)
+    render::welcome(lang, None, None, None)
 }
 
 /// Janela padrão do sistema para escolher um arquivo Markdown.
@@ -290,15 +311,16 @@ fn do_register(on: bool, lang: Lang) -> (bool, String) {
         register::unregister().map(|_| false)
     };
     let ok = result.is_ok();
+    register::notify_shell();
     let body = match (on, result) {
         (true, Ok(preview)) => format!(
             "<h1>{}</h1>{}{}<p><a class=\"button primary\" href=\"{}{ACTION_OPEN}\">{}</a></p>",
             t.registered_title,
             t.registered_html,
             if preview {
-                t.preview_on_html
+                format!("{}{}", t.preview_on_html, t.thumbs_html)
             } else {
-                t.preview_missing_html
+                t.preview_missing_html.to_owned()
             },
             base_url(),
             t.open_button
@@ -311,6 +333,36 @@ fn do_register(on: bool, lang: Lang) -> (bool, String) {
         ),
     };
     (ok, render::message(APP, &body, lang))
+}
+
+/// Ativa ou desativa a busca no conteúdo (pede administrador se preciso).
+#[cfg(windows)]
+fn do_search(on: bool, lang: Lang) -> (bool, String) {
+    let t = lang.t();
+    if !on && !register::search_enabled() {
+        // Nada a desfazer: não pede administrador à toa (ex.: ao desinstalar).
+        return (
+            true,
+            render::message(
+                APP,
+                &format!("<h1>{}</h1>{}", t.search_off_title, t.search_off_html),
+                lang,
+            ),
+        );
+    }
+    let result = register::toggle_search(on);
+    let ok = result.is_ok();
+    let body = match (on, result) {
+        (true, Ok(())) => format!("<h1>{}</h1>{}", t.search_on_title, t.search_on_html),
+        (false, Ok(())) => format!("<h1>{}</h1>{}", t.search_off_title, t.search_off_html),
+        (_, Err(_)) => format!("<h1>{}</h1><p>{}</p>", t.failed, t.search_denied),
+    };
+    (ok, render::message(APP, &body, lang))
+}
+
+#[cfg(not(windows))]
+fn do_search(on: bool, lang: Lang) -> (bool, String) {
+    do_register(on, lang)
 }
 
 #[cfg(not(windows))]

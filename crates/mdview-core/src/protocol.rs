@@ -108,7 +108,7 @@ pub fn serve(url_path: &str, lang: Lang, compact: bool, home: Option<&str>) -> R
     if url_path == "/" {
         let page = home
             .map(str::to_owned)
-            .unwrap_or_else(|| render::welcome(lang, None, None));
+            .unwrap_or_else(|| render::welcome(lang, None, None, None));
         return html(page);
     }
     let file = url_to_path(url_path);

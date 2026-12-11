@@ -3,7 +3,7 @@
 //! - ProgId `MdView.Markdown` e entrada em "Abrir com" para `.md` / `.markdown` / `.mdown`;
 //! - manipulador de prévia (`mdview_preview.dll`) para o painel de visualização.
 
-use mdview_core::{Lang, PREVIEW_CLSID};
+use mdview_core::{Lang, PREVIEW_CLSID, THUMB_CLSID};
 use std::io;
 use winreg::{RegKey, enums::*};
 
@@ -18,6 +18,13 @@ const PREVIEW_SHELLEX: &str = r"shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}";
 /// integridade, onde o WebView2 não consegue criar sua janela.
 const PREVIEW_APPID: &str = "{EF02E8CD-407A-474B-B715-C66F2B56D192}";
 const PREVIEW_HANDLERS: &str = r"Software\Microsoft\Windows\CurrentVersion\PreviewHandlers";
+const THUMB_NAME: &str = "MdView Markdown Thumbnail";
+/// Chave padrão do Windows para provedores de miniatura (IThumbnailProvider).
+const THUMB_SHELLEX: &str = r"shellex\{e357fccd-a995-4576-b01f-234630154e96}";
+/// Filtro de texto puro do Windows Search: indexa o conteúdo como texto.
+const TEXT_FILTER: &str = "{5e941d80-bf96-11cd-b579-08002b30bfeb}";
+/// Marca que a busca foi ativada pelo MdView (para desativar só o que é nosso).
+const SEARCH_MARK: &str = "MdViewSearch";
 
 /// Registra o MdView. Retorna `true` se a prévia também foi registrada.
 pub fn register(lang: Lang) -> io::Result<bool> {
@@ -91,6 +98,19 @@ pub fn register(lang: Lang) -> io::Result<bool> {
     hkcu.create_subkey(PREVIEW_HANDLERS)?
         .0
         .set_value(PREVIEW_CLSID, &PREVIEW_NAME)?;
+
+    // Miniaturas no Explorer (mesma DLL; roda isolada num dllhost do próprio Windows).
+    let (thumb, _) = classes.create_subkey(format!(r"CLSID\{THUMB_CLSID}"))?;
+    thumb.set_value("", &THUMB_NAME)?;
+    let (server, _) = thumb.create_subkey("InprocServer32")?;
+    server.set_value("", &dll.to_string_lossy().as_ref())?;
+    server.set_value("ThreadingModel", &"Both")?;
+    for key in EXTS.iter().copied().chain([PROGID]) {
+        classes
+            .create_subkey(format!(r"{key}\{THUMB_SHELLEX}"))?
+            .0
+            .set_value("", &THUMB_CLSID)?;
+    }
     Ok(true)
 }
 
@@ -121,6 +141,10 @@ pub fn unregister() -> io::Result<()> {
     let _ = classes.delete_subkey_all(format!(r"Applications\{exe_name}"));
     let _ = classes.delete_subkey_all(format!(r"CLSID\{PREVIEW_CLSID}"));
     let _ = classes.delete_subkey_all(format!(r"AppID\{PREVIEW_APPID}"));
+    let _ = classes.delete_subkey_all(format!(r"CLSID\{THUMB_CLSID}"));
+    if let Ok(prog) = classes.open_subkey_with_flags(PROGID, KEY_ALL_ACCESS) {
+        let _ = prog.delete_subkey_all(THUMB_SHELLEX);
+    }
     if let Ok(h) = hkcu.open_subkey_with_flags(PREVIEW_HANDLERS, KEY_ALL_ACCESS) {
         let _ = h.delete_value(PREVIEW_CLSID);
     }
@@ -141,6 +165,120 @@ pub fn unregister() -> io::Result<()> {
         if ours {
             let _ = k.delete_subkey_all(PREVIEW_SHELLEX);
         }
+        let ours = k
+            .open_subkey(THUMB_SHELLEX)
+            .and_then(|s| s.get_value::<String, _>(""))
+            .is_ok_and(|v| v.eq_ignore_ascii_case(THUMB_CLSID));
+        if ours {
+            let _ = k.delete_subkey_all(THUMB_SHELLEX);
+        }
     }
     Ok(())
+}
+
+// ───────────────────────── busca no conteúdo ─────────────────────────
+//
+// O indexador do Windows roda como sistema e só enxerga associações da máquina
+// (HKLM), por isso esta parte exige administrador.
+
+/// A busca do Windows já indexa o conteúdo dos arquivos .md?
+pub fn search_enabled() -> bool {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Classes\.md\PersistentHandler")
+        .and_then(|k| k.get_value::<String, _>(""))
+        .is_ok_and(|v| v.eq_ignore_ascii_case(TEXT_FILTER))
+}
+
+/// Ativa ou desativa a indexação do conteúdo (precisa de administrador).
+pub fn set_search(on: bool) -> io::Result<()> {
+    let classes = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(r"SOFTWARE\Classes", KEY_ALL_ACCESS)?;
+    for ext in EXTS {
+        if on {
+            let (k, _) = classes.create_subkey(ext)?;
+            let current: Option<String> = k
+                .open_subkey("PersistentHandler")
+                .and_then(|h| h.get_value(""))
+                .ok();
+            if current
+                .as_deref()
+                .is_none_or(|v| v.eq_ignore_ascii_case(TEXT_FILTER))
+            {
+                k.create_subkey("PersistentHandler")?
+                    .0
+                    .set_value("", &TEXT_FILTER)?;
+                k.set_value(SEARCH_MARK, &1u32)?;
+            }
+        } else if let Ok(k) = classes.open_subkey_with_flags(ext, KEY_ALL_ACCESS) {
+            if k.get_value::<u32, _>(SEARCH_MARK).is_ok() {
+                let _ = k.delete_subkey_all("PersistentHandler");
+                let _ = k.delete_value(SEARCH_MARK);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Executa o próprio MdView como administrador (pedido do UAC) e espera o fim.
+/// Devolve `Ok(true)` se o processo elevado terminou com sucesso.
+pub fn run_elevated(args: &str) -> io::Result<bool> {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+        UI::{
+            Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW},
+            WindowsAndMessaging::SW_HIDE,
+        },
+    };
+    use windows::core::{HSTRING, w};
+
+    let exe = HSTRING::from(std::env::current_exe()?.as_os_str());
+    let params = HSTRING::from(args);
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOCLOSEPROCESS,
+        lpVerb: w!("runas"),
+        lpFile: windows::core::PCWSTR(exe.as_ptr()),
+        lpParameters: windows::core::PCWSTR(params.as_ptr()),
+        nShow: SW_HIDE.0,
+        ..Default::default()
+    };
+    // Recusar o UAC devolve erro (operação cancelada pelo usuário).
+    unsafe { ShellExecuteExW(&mut info) }.map_err(|e| io::Error::other(e.message()))?;
+    if info.hProcess.is_invalid() {
+        return Ok(false);
+    }
+    let mut code = 1u32;
+    unsafe {
+        WaitForSingleObject(info.hProcess, INFINITE);
+        let _ = GetExitCodeProcess(info.hProcess, &mut code);
+        let _ = CloseHandle(info.hProcess);
+    }
+    Ok(code == 0)
+}
+
+/// Ativa/desativa a busca: direto se já for administrador, senão pede elevação.
+pub fn toggle_search(on: bool) -> io::Result<()> {
+    match set_search(on) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            let flag = if on {
+                "--enable-search --silent"
+            } else {
+                "--disable-search --silent"
+            };
+            if run_elevated(flag)? {
+                Ok(())
+            } else {
+                Err(io::Error::other("elevated process failed"))
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Avisa o Explorer de que as associações mudaram (ícones, miniaturas, prévia).
+pub fn notify_shell() {
+    use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+    unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }

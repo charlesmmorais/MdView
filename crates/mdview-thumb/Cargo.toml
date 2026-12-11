@@ -1,0 +1,16 @@
+[package]
+name = "mdview-thumb"
+description = "Renders the first page of a Markdown document as a thumbnail image (pure Rust)"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fontdue = "0.9.5"
+mdview-core.workspace = true
+pulldown-cmark.workspace = true
+resvg = "0.50.0"

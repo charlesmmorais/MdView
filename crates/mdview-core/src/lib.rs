@@ -13,6 +13,10 @@ pub const APP: &str = "MdView";
 pub const PREVIEW_CLSID: &str = "{0E2AC344-411D-4E55-A919-E5DF8650E987}";
 pub const PREVIEW_CLSID_U128: u128 = 0x0E2AC344_411D_4E55_A919_E5DF8650E987;
 
+/// CLSID do provedor de miniaturas (na mesma DLL).
+pub const THUMB_CLSID: &str = "{8EF9D25F-C8B9-4356-B0E8-CB527039D02E}";
+pub const THUMB_CLSID_U128: u128 = 0x8EF9D25F_C8B9_4356_B0E8_CB527039D02E;
+
 /// Cor de fundo para evitar o "flash" branco antes da página carregar.
 pub fn background(dark: bool) -> (u8, u8, u8, u8) {
     if dark {

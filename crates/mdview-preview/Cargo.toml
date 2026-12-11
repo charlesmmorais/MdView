@@ -1,6 +1,6 @@
 [package]
 name = "mdview-preview"
-description = "MdView preview handler for the Windows Explorer preview pane"
+description = "MdView shell extensions for File Explorer: preview pane and thumbnails"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -17,6 +17,7 @@ winresource = "0.1.34"
 
 [target.'cfg(windows)'.dependencies]
 mdview-core.workspace = true
+mdview-thumb.workspace = true
 wry.workspace = true
 raw-window-handle.workspace = true
 windows-core.workspace = true

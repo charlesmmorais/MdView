@@ -22,7 +22,7 @@
 #![allow(non_snake_case)]
 
 use mdview_core::{
-    Lang, PREVIEW_CLSID_U128, background, data_dir, open_external,
+    Lang, PREVIEW_CLSID_U128, THUMB_CLSID_U128, background, data_dir, open_external,
     protocol::{self, SCHEME, base_url, path_to_url},
     render, system_dark, webview_data_dir,
 };
@@ -86,7 +86,10 @@ use wry::{
     dpi::{PhysicalPosition, PhysicalSize},
 };
 
+mod thumbnail;
+
 const CLSID_PREVIEW: GUID = GUID::from_u128(PREVIEW_CLSID_U128);
+const CLSID_THUMB: GUID = GUID::from_u128(THUMB_CLSID_U128);
 const WM_RUN_JOBS: u32 = WM_APP + 0x4D44; // "MD"
 
 // ───────────────────────── diagnóstico ─────────────────────────
@@ -653,8 +656,15 @@ impl IOleWindow_Impl for Preview_Impl {
 
 // ───────────────────────── fábrica e exportações ─────────────────────────
 
+/// Que objeto a fábrica cria: a prévia do painel ou a miniatura.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Preview,
+    Thumbnail,
+}
+
 #[implement(IClassFactory)]
-struct Factory;
+struct Factory(Kind);
 
 impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(
@@ -670,9 +680,14 @@ impl IClassFactory_Impl for Factory_Impl {
         if !punkouter.is_null() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        let preview = Preview::new();
-        log(&format!("#{} CreateInstance", preview.id));
-        let unknown: IUnknown = preview.into();
+        let unknown: IUnknown = match self.0 {
+            Kind::Preview => {
+                let preview = Preview::new();
+                log(&format!("#{} CreateInstance", preview.id));
+                preview.into()
+            }
+            Kind::Thumbnail => thumbnail::Thumbnail::default().into(),
+        };
         unsafe { unknown.query(riid, ppvobject).ok() }
     }
 
@@ -696,15 +711,20 @@ pub unsafe extern "system" fn DllGetClassObject(
     }
     unsafe { *ppv = std::ptr::null_mut() };
     install_panic_hook();
-    log("DllGetClassObject");
-    if unsafe { *rclsid } != CLSID_PREVIEW {
-        return CLASS_E_CLASSNOTAVAILABLE;
+    let kind = match unsafe { *rclsid } {
+        CLSID_PREVIEW => Kind::Preview,
+        CLSID_THUMB => Kind::Thumbnail,
+        _ => return CLASS_E_CLASSNOTAVAILABLE,
+    };
+    if kind == Kind::Preview {
+        log("DllGetClassObject");
     }
-    let factory: IClassFactory = Factory.into();
+    let factory: IClassFactory = Factory(kind).into();
     unsafe { factory.query(riid, ppv) }
 }
 
-/// A DLL permanece carregada: a thread de interface e o WebView2 vivem no processo.
+/// A DLL permanece carregada: a thread de interface e o WebView2 vivem no processo
+/// (e as fontes das miniaturas ficam em cache).
 #[unsafe(no_mangle)]
 pub extern "system" fn DllCanUnloadNow() -> HRESULT {
     S_FALSE

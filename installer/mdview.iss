@@ -3,8 +3,9 @@
 ; Compilar:
 ;   ISCC.exe /DAppVersion=0.2.0 /DArch=x64 /DBinDir=..\target\x86_64-pc-windows-msvc\release installer\mdview.iss
 ;
-; Instala para o usuário atual (sem administrador), registra o "abrir com" e a
-; prévia do Explorer e aparece em Configurações → Aplicativos para desinstalar.
+; Instala para o usuário atual (sem administrador), registra o "abrir com", a
+; prévia e as miniaturas do Explorer e aparece em Configurações → Aplicativos.
+; A busca no conteúdo é opcional e pede administrador só se for marcada.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -66,9 +67,12 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 en.Integrating=Integrating with File Explorer...
 ptbr.Integrating=Integrando ao Explorador de Arquivos...
 es.Integrating=Integrando con el Explorador de archivos...
-en.WelcomeExtra=MdView opens Markdown (.md) files with a double-click and shows them formatted in the File Explorer preview pane (Alt+P).
-ptbr.WelcomeExtra=O MdView abre arquivos Markdown (.md) com duplo clique e os mostra formatados no painel de visualização do Explorador (Alt+P).
-es.WelcomeExtra=MdView abre archivos Markdown (.md) con doble clic y los muestra con formato en el panel de vista previa del Explorador (Alt+P).
+en.WelcomeExtra=MdView opens Markdown (.md) files with a double-click, shows them formatted in the File Explorer preview pane (Alt+P) and draws a thumbnail of each document's first page.
+ptbr.WelcomeExtra=O MdView abre arquivos Markdown (.md) com duplo clique, mostra-os formatados no painel de visualização do Explorador (Alt+P) e desenha a miniatura da primeira página de cada documento.
+es.WelcomeExtra=MdView abre archivos Markdown (.md) con doble clic, los muestra con formato en el panel de vista previa del Explorador (Alt+P) y dibuja una miniatura de la primera página de cada documento.
+en.EnableSearch=Let Windows Search find text inside .md files (asks for administrator permission)
+ptbr.EnableSearch=Permitir que a busca do Windows encontre texto dentro dos .md (pede permissão de administrador)
+es.EnableSearch=Permitir que la búsqueda de Windows encuentre texto dentro de los .md (pide permiso de administrador)
 
 [Files]
 Source: "{#BinDir}\mdview.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -80,9 +84,12 @@ Name: "{userprograms}\MdView"; Filename: "{app}\mdview.exe"; Comment: "Markdown 
 
 [Run]
 Filename: "{app}\mdview.exe"; Parameters: "--register --silent"; StatusMsg: "{cm:Integrating}"; Flags: runhidden waituntilterminated
+Filename: "{app}\mdview.exe"; Parameters: "--enable-search --silent"; Description: "{cm:EnableSearch}"; Flags: postinstall unchecked skipifsilent waituntilterminated
 Filename: "{app}\mdview.exe"; Description: "{cm:LaunchProgram,MdView}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+; Só pede administrador se a busca no conteúdo tiver sido ativada.
+Filename: "{app}\mdview.exe"; Parameters: "--disable-search --silent"; Flags: runhidden waituntilterminated; RunOnceId: "DisableSearch"
 Filename: "{app}\mdview.exe"; Parameters: "--unregister --silent"; Flags: runhidden waituntilterminated; RunOnceId: "Unregister"
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /FI ""MODULES eq mdview_preview.dll"""; Flags: runhidden waituntilterminated; RunOnceId: "ReleasePreview"
 

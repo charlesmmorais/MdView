@@ -70,9 +70,14 @@ pub fn page(title: &str, markdown: &str, lang: Lang, compact: bool) -> String {
     shell(title, lang, " class=\"has-toc\"", extra_css, &body)
 }
 
-/// Tela inicial. `open_url` e `integrate_url` são links internos tratados pelo
-/// aplicativo; `None` esconde o botão correspondente.
-pub fn welcome(lang: Lang, open_url: Option<&str>, integrate_url: Option<&str>) -> String {
+/// Tela inicial. `open_url`, `integrate_url` e `search_url` são links internos
+/// tratados pelo aplicativo; `None` esconde o botão correspondente.
+pub fn welcome(
+    lang: Lang,
+    open_url: Option<&str>,
+    integrate_url: Option<&str>,
+    search_url: Option<&str>,
+) -> String {
     let t = lang.t();
     let mut html = String::from("<img class=\"logo\" src=\"data:image/svg+xml;base64,");
     html.push_str(LOGO_SVG_B64);
@@ -84,13 +89,18 @@ pub fn welcome(lang: Lang, open_url: Option<&str>, integrate_url: Option<&str>) 
         )),
         None => html.push_str(&format!("<p>{}</p>", t.drop_here)),
     }
+    let button = |hint: &str, url: &str, label: &str| {
+        format!(
+            "<hr><p class=\"hint\">{hint}</p><p><a class=\"button\" href=\"{url}\">{label}</a></p>"
+        )
+    };
     match integrate_url {
-        Some(url) => html.push_str(&format!(
-            "<hr><p class=\"hint\">{}</p><p><a class=\"button\" href=\"{url}\">{}</a></p>",
-            t.integrate_hint, t.integrate_button
-        )),
+        Some(url) => html.push_str(&button(t.integrate_hint, url, t.integrate_button)),
         None if cfg!(windows) => {
-            html.push_str(&format!("<p class=\"hint\">{}</p>", t.ready_hint_html))
+            html.push_str(&format!("<p class=\"hint\">{}</p>", t.ready_hint_html));
+            if let Some(url) = search_url {
+                html.push_str(&button(t.search_hint, url, t.search_button));
+            }
         }
         None => {}
     }
@@ -380,34 +390,7 @@ fn math(src: &str, display: bool) -> String {
 /// Diagrama Mermaid → SVG, nas paletas clara e escura (o CSS mostra a do sistema).
 /// Se o diagrama não puder ser desenhado, mostra o código com um aviso.
 fn mermaid(src: &str) -> String {
-    use mermaid_rs_renderer::{RenderOptions, Theme, render_with_options};
-    let draw = |theme: Theme| {
-        std::panic::catch_unwind(|| {
-            render_with_options(
-                src,
-                RenderOptions {
-                    theme,
-                    ..Default::default()
-                },
-            )
-        })
-        .ok()
-        .and_then(Result::ok)
-    };
-    // Fundo transparente e cores do tema escuro do MdView.
-    let mut light = Theme::modern();
-    light.background = "transparent".into();
-    let mut dark = Theme::dark();
-    dark.background = "transparent".into();
-    dark.primary_color = "#151b23".into();
-    dark.sequence_actor_fill = "#151b23".into();
-    dark.primary_border_color = "#3d444d".into();
-    dark.sequence_actor_border = "#3d444d".into();
-    dark.primary_text_color = "#e6edf3".into();
-    dark.text_color = "#e6edf3".into();
-    dark.line_color = "#9198a1".into();
-    dark.edge_label_background = "#0d1117".into();
-    match (draw(light), draw(dark)) {
+    match (mermaid_svg(src, false), mermaid_svg(src, true)) {
         (Some(light), Some(dark)) => format!(
             "<figure class=\"mermaid\"><div class=\"mermaid-light\">{light}</div>\
              <div class=\"mermaid-dark\">{dark}</div></figure>"
@@ -417,6 +400,39 @@ fn mermaid(src: &str) -> String {
             plain_code(src, "mermaid")
         ),
     }
+}
+
+/// SVG de um diagrama Mermaid, com fundo transparente, na paleta clara ou na
+/// escura do MdView. `None` se o diagrama não puder ser desenhado.
+pub fn mermaid_svg(src: &str, dark: bool) -> Option<String> {
+    use mermaid_rs_renderer::{RenderOptions, Theme, render_with_options};
+    let theme = if dark {
+        let mut t = Theme::dark();
+        t.primary_color = "#151b23".into();
+        t.sequence_actor_fill = "#151b23".into();
+        t.primary_border_color = "#3d444d".into();
+        t.sequence_actor_border = "#3d444d".into();
+        t.primary_text_color = "#e6edf3".into();
+        t.text_color = "#e6edf3".into();
+        t.line_color = "#9198a1".into();
+        t.edge_label_background = "#0d1117".into();
+        t
+    } else {
+        Theme::modern()
+    };
+    let mut theme = theme;
+    theme.background = "transparent".into();
+    std::panic::catch_unwind(move || {
+        render_with_options(
+            src,
+            RenderOptions {
+                theme,
+                ..Default::default()
+            },
+        )
+    })
+    .ok()
+    .and_then(Result::ok)
 }
 
 #[cfg(test)]

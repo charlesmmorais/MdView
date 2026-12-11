@@ -1,9 +1,9 @@
 [workspace]
-members = ["crates/mdview-core", "crates/mdview-preview"]
+members = ["crates/mdview-core", "crates/mdview-preview", "crates/mdview-thumb"]
 resolver = "3"
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Charles Morais Magalhães"]
@@ -12,6 +12,7 @@ repository = "https://github.com/charlesmmorais/MdView"
 
 [workspace.dependencies]
 mdview-core = { path = "crates/mdview-core" }
+mdview-thumb = { path = "crates/mdview-thumb" }
 pulldown-cmark = "0.13.6"
 http = "1"
 sys-locale = "0.3"
@@ -39,6 +40,16 @@ repository.workspace = true
 mdview-core.workspace = true
 tao.workspace = true
 wry.workspace = true
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_System_Threading",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
