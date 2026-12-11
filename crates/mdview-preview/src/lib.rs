@@ -4,20 +4,20 @@
 //!
 //! ```text
 //! DllGetClassObject → Factory::CreateInstance → Preview
-//!   IInitializeWithFile::Initialize(caminho)
+//!   IInitializeWith{Stream,Item,File}::Initialize
 //!   IPreviewHandler::SetWindow(hwnd, rect) → DoPreview() → SetRect()… → Unload()
 //! ```
 //!
-//! ## Regra de ouro: nada de trabalho com janelas durante uma chamada do Explorer
+//! ## Arquitetura: uma thread de interface própria
 //!
-//! A janela do painel pertence ao processo do Explorer, que fica **bloqueado**
-//! esperando cada chamada COM retornar. Criar, mover, focar ou destruir uma janela
-//! filha dela nesse momento exige que o Explorer processe mensagens — e ele não
-//! pode, porque está esperando por nós: travamento.
+//! O `prevhost` pode chamar estes métodos de **qualquer thread**, inclusive threads
+//! de trabalho sem laço de mensagens, e o Explorer fica bloqueado esperando cada
+//! chamada retornar. Criar o WebView2 ali trava ou nunca acontece.
 //!
-//! Por isso os métodos COM só registram o pedido e retornam na hora; o trabalho
-//! real roda logo depois, quando uma janela de mensagens própria da DLL (invisível,
-//! na mesma thread STA do `prevhost`) recebe o aviso `WM_RUN_JOBS`.
+//! Por isso a DLL mantém uma thread de interface própria (STA, com laço de
+//! mensagens e uma janela invisível de mensagens). Os métodos COM apenas enviam um
+//! pedido ([`Job`]) por um canal, avisam a janela com `PostMessage` e retornam na
+//! hora. Os WebViews vivem e morrem nessa thread, na ordem em que os pedidos chegam.
 #![cfg(windows)]
 #![allow(non_snake_case)]
 
@@ -30,12 +30,18 @@ use raw_window_handle::{
     HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
 };
 use std::{
-    cell::{Cell, RefCell},
-    collections::VecDeque,
+    cell::RefCell,
+    collections::{HashMap, HashSet},
     ffi::c_void,
     io::Write as _,
     num::NonZeroIsize,
     path::PathBuf,
+    sync::{
+        Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+    time::Duration,
 };
 use windows::Win32::{
     Foundation::{
@@ -43,7 +49,10 @@ use windows::Win32::{
         E_POINTER, E_UNEXPECTED, HINSTANCE, HMODULE, HWND, LPARAM, LRESULT, RECT, S_FALSE, WPARAM,
     },
     System::{
-        Com::{CoTaskMemFree, IClassFactory, IClassFactory_Impl, IStream},
+        Com::{
+            COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, IClassFactory,
+            IClassFactory_Impl, IStream,
+        },
         LibraryLoader::{
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             GetModuleHandleExW,
@@ -63,14 +72,14 @@ use windows::Win32::{
             SIGDN_FILESYSPATH,
         },
         WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, HWND_MESSAGE, KillTimer, MSG, PostMessageW,
-            RegisterClassW, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_TIMER, WNDCLASSW,
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG,
+            PostMessageW, RegisterClassW, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP,
+            WNDCLASSW,
         },
     },
 };
 use windows_core::{
-    BOOL, ComObject, Error, GUID, HRESULT, IUnknown, IUnknownImpl, Interface, PCWSTR, Ref, Result,
-    implement, w,
+    BOOL, Error, GUID, HRESULT, IUnknown, Interface, PCWSTR, Ref, Result, implement, w,
 };
 use wry::{
     NewWindowResponse, Rect, WebContext, WebView, WebViewBuilder, WebViewExtWindows,
@@ -78,6 +87,7 @@ use wry::{
 };
 
 const CLSID_PREVIEW: GUID = GUID::from_u128(PREVIEW_CLSID_U128);
+const WM_RUN_JOBS: u32 = WM_APP + 0x4D44; // "MD"
 
 // ───────────────────────── diagnóstico ─────────────────────────
 
@@ -123,51 +133,121 @@ fn install_panic_hook() {
     ONCE.call_once(|| std::panic::set_hook(Box::new(|info| log(&format!("PANIC: {info}")))));
 }
 
-// ───────────────────────── fila de trabalho adiado ─────────────────────────
+// ───────────────────────── thread de interface ─────────────────────────
 
-enum Job {
-    Build(ComObject<Preview>),
-    Layout(ComObject<Preview>),
-    Focus(ComObject<Preview>),
-    Destroy(WebView, Option<WebContext>),
+/// O que mostrar: um arquivo no disco (imagens e links relativos funcionam)
+/// ou o conteúdo entregue por stream, quando o Explorer não informa o caminho.
+#[derive(Clone)]
+enum Source {
+    File(PathBuf),
+    Text(String),
 }
 
-const WM_RUN_JOBS: u32 = WM_APP + 0x4D44; // "MD"
-const TIMER_ID: usize = 0x4D44;
+/// Pedido para a thread de interface. Janelas viajam como `isize` (HWND não é `Send`).
+enum Job {
+    Build {
+        id: u64,
+        parent: isize,
+        rect: RECT,
+        source: Source,
+    },
+    Layout {
+        id: u64,
+        parent: isize,
+        rect: RECT,
+    },
+    Focus {
+        id: u64,
+    },
+    Destroy {
+        id: u64,
+    },
+}
+
+struct Ui {
+    jobs: Mutex<mpsc::Sender<Job>>,
+    pump: isize,
+}
+
+static UI: OnceLock<Option<Ui>> = OnceLock::new();
 
 thread_local! {
-    static JOBS: RefCell<VecDeque<Job>> = const { RefCell::new(VecDeque::new()) };
-    static PUMP: Cell<HWND> = Cell::new(HWND::default());
+    // Somente na thread de interface:
+    static INBOX: RefCell<Option<mpsc::Receiver<Job>>> = const { RefCell::new(None) };
+    static VIEWS: RefCell<HashMap<u64, (WebView, WebContext)>> = RefCell::new(HashMap::new());
+    static CANCELLED: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
 }
 
-fn schedule(job: Job) {
-    JOBS.with(|q| q.borrow_mut().push_back(job));
-    match pump_window() {
-        Some(hwnd) => {
-            if let Err(e) = unsafe { PostMessageW(Some(hwnd), WM_RUN_JOBS, WPARAM(0), LPARAM(0)) } {
-                log(&format!("PostMessage failed: {e}"));
-            }
-            // Reforço: um temporizador da janela, caso o aviso não seja entregue.
-            unsafe { SetTimer(Some(hwnd), TIMER_ID, 150, None) };
+/// Inicia a thread de interface na primeira vez e devolve o canal para ela.
+fn ui() -> Option<&'static Ui> {
+    UI.get_or_init(|| {
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        let (ready_tx, ready_rx) = mpsc::channel::<Option<isize>>();
+        let spawned = std::thread::Builder::new()
+            .name("mdview-preview-ui".into())
+            .spawn(move || ui_thread(inbox, ready_tx));
+        if let Err(e) = spawned {
+            log(&format!("could not start UI thread: {e}"));
+            return None;
         }
-        None => log("no pump window"),
+        match ready_rx.recv_timeout(Duration::from_secs(10)) {
+            Ok(Some(pump)) => Some(Ui {
+                jobs: Mutex::new(jobs),
+                pump,
+            }),
+            _ => {
+                log("UI thread did not start");
+                None
+            }
+        }
+    })
+    .as_ref()
+}
+
+fn send(job: Job) {
+    let Some(ui) = ui() else { return };
+    let sent = ui
+        .jobs
+        .lock()
+        .map(|tx| tx.send(job).is_ok())
+        .unwrap_or(false);
+    if !sent {
+        return log("UI thread gone");
+    }
+    let pump = HWND(ui.pump as *mut c_void);
+    if let Err(e) = unsafe { PostMessageW(Some(pump), WM_RUN_JOBS, WPARAM(0), LPARAM(0)) } {
+        log(&format!("PostMessage failed: {e}"));
     }
 }
 
-/// Janela invisível (somente mensagens) desta thread, criada na primeira vez.
-fn pump_window() -> Option<HWND> {
-    let existing = PUMP.with(Cell::get);
-    if !existing.is_invalid() {
-        return Some(existing);
+fn ui_thread(inbox: mpsc::Receiver<Job>, ready: mpsc::Sender<Option<isize>>) {
+    install_panic_hook();
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    INBOX.with(|i| *i.borrow_mut() = Some(inbox));
+    let pump = create_pump_window();
+    let _ = ready.send(pump.map(|h| h.0 as isize));
+    if pump.is_none() {
+        return;
     }
+    log("UI thread ready");
+    let mut msg = MSG::default();
     unsafe {
-        let mut module = HMODULE::default();
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+/// Janela invisível (somente mensagens) que recebe os avisos `WM_RUN_JOBS`.
+fn create_pump_window() -> Option<HWND> {
+    unsafe {
         // Qualquer endereço dentro desta DLL identifica o módulo.
         let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT = pump_proc;
-        let address = proc as *const u16;
+        let mut module = HMODULE::default();
         let flags =
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-        if let Err(e) = GetModuleHandleExW(flags, PCWSTR(address), &mut module) {
+        if let Err(e) = GetModuleHandleExW(flags, PCWSTR(proc as *const u16), &mut module) {
             log(&format!("GetModuleHandleEx failed: {e}"));
             return None;
         }
@@ -180,7 +260,7 @@ fn pump_window() -> Option<HWND> {
             ..Default::default()
         };
         RegisterClassW(&wc); // 0 se a classe já existe: tudo bem
-        let created = CreateWindowExW(
+        CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
             w!("MdView"),
@@ -193,18 +273,9 @@ fn pump_window() -> Option<HWND> {
             None,
             Some(instance),
             None,
-        );
-        match created {
-            Ok(hwnd) => {
-                PUMP.with(|p| p.set(hwnd));
-                log("pump window created");
-                Some(hwnd)
-            }
-            Err(e) => {
-                log(&format!("CreateWindowEx failed: {e}"));
-                None
-            }
-        }
+        )
+        .inspect_err(|e| log(&format!("CreateWindowEx failed: {e}")))
+        .ok()
     }
 }
 
@@ -214,34 +285,102 @@ unsafe extern "system" fn pump_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_RUN_JOBS || (msg == WM_TIMER && wparam.0 == TIMER_ID) {
-        if msg == WM_TIMER {
-            let _ = unsafe { KillTimer(Some(hwnd), TIMER_ID) };
-        }
-        let pending = JOBS.with(|q| q.borrow().len());
-        if pending > 0 {
-            log(&format!(
-                "run jobs ({pending}) via {}",
-                if msg == WM_TIMER { "timer" } else { "message" }
-            ));
-            run_jobs();
-        }
+    if msg == WM_RUN_JOBS {
+        run_jobs();
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
 
+/// Executa os pedidos pendentes, em ordem. Pode ser reentrada: a criação do
+/// WebView2 processa mensagens enquanto espera.
 fn run_jobs() {
-    // O empréstimo da fila é curto: os trabalhos podem processar mensagens e reentrar aqui.
-    while let Some(job) = JOBS.with(|q| q.borrow_mut().pop_front()) {
+    while let Some(job) = INBOX.with(|i| i.borrow().as_ref().and_then(|rx| rx.try_recv().ok())) {
         match job {
-            Job::Build(p) => p.build(),
-            Job::Layout(p) => p.layout(),
-            Job::Focus(p) => p.focus(),
-            Job::Destroy(webview, context) => {
+            Job::Build {
+                id,
+                parent,
+                rect,
+                source,
+            } => build(id, parent, rect, source),
+            Job::Layout { id, parent, rect } => with_view(id, |wv| {
+                let _ = wv.reparent(parent);
+                let _ = wv.set_bounds(bounds(rect));
+            }),
+            Job::Focus { id } => with_view(id, |wv| {
+                let _ = wv.focus();
+            }),
+            Job::Destroy { id } => {
+                // Se o WebView ainda está sendo criado, marca para descartar ao terminar.
+                match VIEWS.with(|v| v.borrow_mut().remove(&id)) {
+                    Some(view) => {
+                        drop(view);
+                        log(&format!("#{id} destroyed"));
+                    }
+                    None => {
+                        CANCELLED.with(|c| c.borrow_mut().insert(id));
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn with_view(id: u64, f: impl FnOnce(&WebView)) {
+    VIEWS.with(|v| {
+        if let Some((wv, _)) = v.borrow().get(&id) {
+            f(wv);
+        }
+    });
+}
+
+fn build(id: u64, parent: isize, rect: RECT, source: Source) {
+    let lang = Lang::detect();
+    let (url, home) = match source {
+        Source::File(path) => {
+            log(&format!("#{id} build: {}", path.display()));
+            (path_to_url(&path), None)
+        }
+        Source::Text(text) => {
+            log(&format!("#{id} build: stream ({} bytes)", text.len()));
+            (
+                format!("{}/", base_url()),
+                Some(render::page("", &text, lang, true)),
+            )
+        }
+    };
+    let dir = preview_data_dir();
+    log(&format!("#{id} webview data: {dir:?}"));
+    let mut context = WebContext::new(dir);
+    let result = WebViewBuilder::new_with_web_context(&mut context)
+        .with_bounds(bounds(rect))
+        .with_background_color(background(system_dark()))
+        .with_custom_protocol(SCHEME.into(), move |_, req| {
+            protocol::serve(req.uri().path(), lang, true, home.as_deref())
+        })
+        .with_navigation_handler(|url| {
+            if protocol::is_internal(&url) {
+                return true;
+            }
+            open_external(&url);
+            false
+        })
+        .with_new_window_req_handler(|url, _| {
+            open_external(&url);
+            NewWindowResponse::Deny
+        })
+        .with_url(url)
+        .build_as_child(&Parent(HWND(parent as *mut c_void)));
+
+    match result {
+        Err(e) => log(&format!("#{id} build failed: {e}")),
+        Ok(webview) => {
+            if CANCELLED.with(|c| c.borrow_mut().remove(&id)) {
+                log(&format!("#{id} build discarded (unloaded meanwhile)"));
                 drop(webview);
-                drop(context);
-                log("webview destroyed");
+            } else {
+                VIEWS.with(|v| v.borrow_mut().insert(id, (webview, context)));
+                log(&format!("#{id} build ok"));
             }
         }
     }
@@ -261,46 +400,6 @@ fn preview_data_dir() -> Option<PathBuf> {
                 && std::fs::write(&probe, b"ok").is_ok()
                 && std::fs::remove_file(&probe).is_ok()
         })
-}
-
-// ───────────────────────── objeto de prévia ─────────────────────────
-
-#[derive(Default)]
-struct State {
-    parent: HWND,
-    rect: RECT,
-    source: Option<Source>,
-    site: Option<IUnknown>,
-    webview: Option<WebView>,
-    context: Option<WebContext>,
-}
-
-/// O que mostrar: um arquivo no disco (imagens e links relativos funcionam)
-/// ou o conteúdo entregue por stream, quando o Explorer não informa o caminho.
-#[derive(Clone)]
-enum Source {
-    File(PathBuf),
-    Text(String),
-}
-
-#[implement(
-    IPreviewHandler,
-    IInitializeWithFile,
-    IInitializeWithItem,
-    IInitializeWithStream,
-    IObjectWithSite,
-    IOleWindow
-)]
-#[derive(Default)]
-struct Preview {
-    state: RefCell<State>,
-    /// Muda a cada `Unload`, para descartar uma criação que ficou obsoleta.
-    generation: Cell<u64>,
-    building: Cell<bool>,
-}
-
-fn busy() -> Error {
-    Error::from(E_UNEXPECTED)
 }
 
 fn bounds(r: RECT) -> Rect {
@@ -326,114 +425,45 @@ impl HasWindowHandle for Parent {
     }
 }
 
-impl Preview {
-    /// Cria o WebView2 (fora de qualquer chamada do Explorer).
-    fn build(&self) {
-        if self.building.get() {
-            return log("build skipped: already building");
-        }
-        let generation = self.generation.get();
-        let (parent, rect, source) = match self.state.try_borrow() {
-            Ok(s) if s.webview.is_some() => return log("build skipped: already built"),
-            Ok(s) if s.parent.is_invalid() => return log("build skipped: no parent window"),
-            Ok(s) => match &s.source {
-                Some(source) => (s.parent, s.rect, source.clone()),
-                None => return log("build skipped: no source (unloaded)"),
-            },
-            Err(_) => return log("build skipped: state busy"),
-        };
-        log(&format!(
-            "build: parent={:?} rect={}x{}",
-            parent.0,
-            rect.right - rect.left,
-            rect.bottom - rect.top
-        ));
+// ───────────────────────── objeto COM ─────────────────────────
 
-        self.building.set(true);
-        let lang = Lang::detect();
-        let (url, home) = match source {
-            Source::File(path) => {
-                log(&format!("build start: {}", path.display()));
-                (path_to_url(&path), None)
-            }
-            Source::Text(text) => {
-                log(&format!("build start: stream ({} bytes)", text.len()));
-                (
-                    format!("{}/", base_url()),
-                    Some(render::page("", &text, lang, true)),
-                )
-            }
-        };
-        let data_dir = preview_data_dir();
-        log(&format!("webview data: {data_dir:?}"));
-        let mut context = WebContext::new(data_dir);
-        let result = WebViewBuilder::new_with_web_context(&mut context)
-            .with_bounds(bounds(rect))
-            .with_background_color(background(system_dark()))
-            .with_custom_protocol(SCHEME.into(), move |_, req| {
-                protocol::serve(req.uri().path(), lang, true, home.as_deref())
-            })
-            .with_navigation_handler(|url| {
-                if protocol::is_internal(&url) {
-                    return true;
-                }
-                open_external(&url);
-                false
-            })
-            .with_new_window_req_handler(|url, _| {
-                open_external(&url);
-                NewWindowResponse::Deny
-            })
-            .with_url(url)
-            .build_as_child(&Parent(parent));
-        self.building.set(false);
+#[derive(Default)]
+struct State {
+    parent: isize,
+    rect: RECT,
+    source: Option<Source>,
+    site: Option<IUnknown>,
+    shown: bool,
+}
 
-        let webview = match result {
-            Ok(w) => w,
-            Err(e) => {
-                log(&format!("build failed: {e}"));
-                return;
-            }
-        };
-
-        // Descarregada enquanto criávamos? Descarta.
-        let stale = self.generation.get() != generation;
-        match self.state.try_borrow_mut() {
-            Ok(mut s) if !stale && s.source.is_some() => {
-                let _ = webview.set_bounds(bounds(s.rect));
-                s.webview = Some(webview);
-                s.context = Some(context);
-                log("build ok");
-            }
-            _ => {
-                log("build discarded (unloaded meanwhile)");
-                schedule(Job::Destroy(webview, Some(context)));
-            }
-        }
-    }
-
-    /// Aplica janela-mãe e tamanho atuais ao WebView.
-    fn layout(&self) {
-        if let Ok(s) = self.state.try_borrow() {
-            if let Some(wv) = &s.webview {
-                let _ = wv.reparent(s.parent.0 as isize);
-                let _ = wv.set_bounds(bounds(s.rect));
-            }
-        }
-    }
-
-    fn focus(&self) {
-        if let Ok(s) = self.state.try_borrow() {
-            if let Some(wv) = &s.webview {
-                let _ = wv.focus();
-            }
-        }
-    }
+#[implement(
+    IPreviewHandler,
+    IInitializeWithFile,
+    IInitializeWithItem,
+    IInitializeWithStream,
+    IObjectWithSite,
+    IOleWindow
+)]
+struct Preview {
+    id: u64,
+    state: Mutex<State>,
 }
 
 impl Preview {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            state: Mutex::default(),
+        }
+    }
+
+    fn state(&self) -> Result<std::sync::MutexGuard<'_, State>> {
+        self.state.lock().map_err(|_| Error::from(E_UNEXPECTED))
+    }
+
     fn set_source(&self, source: Source) -> Result<()> {
-        self.state.try_borrow_mut().map_err(|_| busy())?.source = Some(source);
+        self.state()?.source = Some(source);
         Ok(())
     }
 }
@@ -441,7 +471,7 @@ impl Preview {
 impl IInitializeWithFile_Impl for Preview_Impl {
     fn Initialize(&self, pszfilepath: &PCWSTR, _grfmode: u32) -> Result<()> {
         let path = unsafe { pszfilepath.to_string() }.map_err(|_| Error::from(E_INVALIDARG))?;
-        log(&format!("InitializeWithFile: {path}"));
+        log(&format!("#{} InitializeWithFile: {path}", self.id));
         self.set_source(Source::File(PathBuf::from(path)))
     }
 }
@@ -453,7 +483,7 @@ impl IInitializeWithItem_Impl for Preview_Impl {
         let path = unsafe { pwstr.to_string() };
         unsafe { CoTaskMemFree(Some(pwstr.0 as *const c_void)) };
         let path = path.map_err(|_| Error::from(E_INVALIDARG))?;
-        log(&format!("InitializeWithItem: {path}"));
+        log(&format!("#{} InitializeWithItem: {path}", self.id));
         self.set_source(Source::File(PathBuf::from(path)))
     }
 }
@@ -469,7 +499,10 @@ impl IInitializeWithStream_Impl for Preview_Impl {
             let hr =
                 unsafe { stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut read)) };
             if hr.is_err() {
-                log(&format!("InitializeWithStream: read error {hr:?}"));
+                log(&format!(
+                    "#{} InitializeWithStream: read error {hr:?}",
+                    self.id
+                ));
                 return Err(hr.into());
             }
             bytes.extend_from_slice(&buf[..read as usize]);
@@ -477,7 +510,11 @@ impl IInitializeWithStream_Impl for Preview_Impl {
                 break;
             }
         }
-        log(&format!("InitializeWithStream: {} bytes", bytes.len()));
+        log(&format!(
+            "#{} InitializeWithStream: {} bytes",
+            self.id,
+            bytes.len()
+        ));
         let text = String::from_utf8_lossy(&bytes);
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
         self.set_source(Source::Text(text))
@@ -489,12 +526,15 @@ impl IPreviewHandler_Impl for Preview_Impl {
         if prc.is_null() {
             return Err(E_INVALIDARG.into());
         }
-        log("SetWindow");
-        let mut s = self.state.try_borrow_mut().map_err(|_| busy())?;
-        s.parent = hwnd;
+        let mut s = self.state()?;
+        s.parent = hwnd.0 as isize;
         s.rect = unsafe { *prc };
-        if s.webview.is_some() {
-            schedule(Job::Layout(self.to_object()));
+        if s.shown {
+            send(Job::Layout {
+                id: self.id,
+                parent: s.parent,
+                rect: s.rect,
+            });
         }
         Ok(())
     }
@@ -503,45 +543,50 @@ impl IPreviewHandler_Impl for Preview_Impl {
         if prc.is_null() {
             return Err(E_INVALIDARG.into());
         }
-        let mut s = self.state.try_borrow_mut().map_err(|_| busy())?;
+        let mut s = self.state()?;
         s.rect = unsafe { *prc };
-        if s.webview.is_some() {
-            schedule(Job::Layout(self.to_object()));
+        if s.shown {
+            send(Job::Layout {
+                id: self.id,
+                parent: s.parent,
+                rect: s.rect,
+            });
         }
         Ok(())
     }
 
     fn DoPreview(&self) -> Result<()> {
-        log("DoPreview");
-        if self.state.try_borrow().is_ok_and(|s| s.webview.is_some()) {
+        let mut s = self.state()?;
+        log(&format!("#{} DoPreview", self.id));
+        if s.shown {
             return Ok(());
         }
-        if self
-            .state
-            .try_borrow()
-            .map_err(|_| busy())?
-            .source
-            .is_none()
-        {
+        let source = s.source.clone().ok_or_else(|| Error::from(E_UNEXPECTED))?;
+        if s.parent == 0 {
             return Err(E_UNEXPECTED.into());
         }
-        schedule(Job::Build(self.to_object()));
+        s.shown = true;
+        send(Job::Build {
+            id: self.id,
+            parent: s.parent,
+            rect: s.rect,
+            source,
+        });
         Ok(())
     }
 
     fn Unload(&self) -> Result<()> {
-        log("Unload");
-        self.generation.set(self.generation.get().wrapping_add(1));
-        let mut s = self.state.try_borrow_mut().map_err(|_| busy())?;
+        let mut s = self.state()?;
+        log(&format!("#{} Unload", self.id));
         s.source = None;
-        if let Some(webview) = s.webview.take() {
-            schedule(Job::Destroy(webview, s.context.take()));
+        if std::mem::take(&mut s.shown) {
+            send(Job::Destroy { id: self.id });
         }
         Ok(())
     }
 
     fn SetFocus(&self) -> Result<()> {
-        schedule(Job::Focus(self.to_object()));
+        send(Job::Focus { id: self.id });
         Ok(())
     }
 
@@ -554,9 +599,12 @@ impl IPreviewHandler_Impl for Preview_Impl {
         }
     }
 
-    fn TranslateAccelerator(&self, pmsg: *const MSG) -> Result<()> {
+    fn TranslateAccelerator(
+        &self,
+        pmsg: *const windows::Win32::UI::WindowsAndMessaging::MSG,
+    ) -> Result<()> {
         // Repassa atalhos ao Explorer (ex.: Tab para sair do painel).
-        let frame = self.state.try_borrow().ok().and_then(|s| {
+        let frame = self.state().ok().and_then(|s| {
             s.site
                 .as_ref()
                 .and_then(|site| site.cast::<IPreviewHandlerFrame>().ok())
@@ -570,7 +618,7 @@ impl IPreviewHandler_Impl for Preview_Impl {
 
 impl IObjectWithSite_Impl for Preview_Impl {
     fn SetSite(&self, punksite: Ref<IUnknown>) -> Result<()> {
-        self.state.try_borrow_mut().map_err(|_| busy())?.site = punksite.cloned();
+        self.state()?.site = punksite.cloned();
         Ok(())
     }
 
@@ -579,7 +627,7 @@ impl IObjectWithSite_Impl for Preview_Impl {
             return Err(E_POINTER.into());
         }
         unsafe { *ppvsite = std::ptr::null_mut() };
-        let s = self.state.try_borrow().map_err(|_| busy())?;
+        let s = self.state()?;
         match &s.site {
             Some(site) => unsafe { site.query(riid, ppvsite).ok() },
             None => Err(E_FAIL.into()),
@@ -589,7 +637,7 @@ impl IObjectWithSite_Impl for Preview_Impl {
 
 impl IOleWindow_Impl for Preview_Impl {
     fn GetWindow(&self) -> Result<HWND> {
-        Ok(self.state.try_borrow().map_err(|_| busy())?.parent)
+        Ok(HWND(self.state()?.parent as *mut c_void))
     }
 
     fn ContextSensitiveHelp(&self, _fentermode: BOOL) -> Result<()> {
@@ -616,8 +664,9 @@ impl IClassFactory_Impl for Factory_Impl {
         if !punkouter.is_null() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
-        log("CreateInstance");
-        let unknown: IUnknown = Preview::default().into();
+        let preview = Preview::new();
+        log(&format!("#{} CreateInstance", preview.id));
+        let unknown: IUnknown = preview.into();
         unsafe { unknown.query(riid, ppvobject).ok() }
     }
 
@@ -649,7 +698,7 @@ pub unsafe extern "system" fn DllGetClassObject(
     unsafe { factory.query(riid, ppv) }
 }
 
-/// A DLL permanece carregada: o WebView2 mantém threads próprias no processo.
+/// A DLL permanece carregada: a thread de interface e o WebView2 vivem no processo.
 #[unsafe(no_mangle)]
 pub extern "system" fn DllCanUnloadNow() -> HRESULT {
     S_FALSE
