@@ -51,7 +51,7 @@ jobs:
           foreach ($f in "$name.zip", "$name.exe") {
             "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), $f | Out-File -Append -Encoding ascii "SHA256SUMS-${{ matrix.arch }}.txt"
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.arch }}
           path: |
