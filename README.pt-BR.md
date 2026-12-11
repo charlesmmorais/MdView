@@ -34,10 +34,14 @@ Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o doc
 | 🎨 **Elegante** | Tipografia Segoe UI Variable e Cascadia Code, tema claro ou escuro seguindo o Windows. |
 | 🌍 **Fala o seu idioma** | Interface em português, inglês ou espanhol, de acordo com o idioma do Windows. |
 | 📝 **GitHub Flavored Markdown** | Tabelas, listas de tarefas, notas de rodapé, tachado, HTML embutido e âncoras nos títulos. |
+| 🧭 **Sumário** | Barra lateral montada a partir dos títulos, com botão para recolher. Some no painel de visualização e em janelas estreitas. |
+| 🌈 **Realce de sintaxe** | Blocos de código em dezenas de linguagens, com cores para tema claro e escuro. |
+| ∑ **Fórmulas** | Fórmulas LaTeX `$…$` e `$$…$$`, desenhadas nativamente em MathML. Valores como `R$10` nunca viram fórmula. |
+| 📊 **Diagramas Mermaid** | Blocos ` ```mermaid ` (fluxogramas, sequência, pizza e outros) convertidos em SVG que acompanha o tema. |
 | 🔄 **Recarga ao vivo** | Salvou no editor, a janela atualiza sozinha. |
 | 🖼️ **Caminhos relativos** | Imagens e links relativos funcionam. Links para outros `.md` abrem na mesma janela. |
 | 🖱️ **Arrastar e soltar** | Solte outro `.md` na janela para trocá-lo. |
-| 🔒 **Seguro** | Scripts dentro dos documentos são bloqueados por Content-Security-Policy. Links externos abrem no navegador. |
+| 🔒 **Seguro** | Nenhum script roda nos documentos: tudo, inclusive diagramas e fórmulas, é renderizado em Rust, e uma Content-Security-Policy rígida bloqueia o resto. Links externos abrem no navegador; links para programas locais são ignorados. |
 | 🪶 **Sem administrador** | A integração com o Explorer grava só em `HKCU`. |
 
 ### Atalhos
@@ -113,7 +117,8 @@ arquivo.md ──► pulldown-cmark ──► HTML + CSS embutido ──► WebV
                                             e os arquivos ao redor (imagens, links)
 ```
 
-- **[pulldown-cmark]** converte o Markdown (GFM) em HTML. Os títulos ganham `id` no estilo do GitHub, para que links `#secao` funcionem.
+- **[pulldown-cmark]** converte o Markdown (GFM) em HTML. Os títulos ganham `id` no estilo do GitHub, para que links `#secao` funcionem, e alimentam o sumário.
+- **Conteúdo rico sem JavaScript:** o [syntect] realça o código, o [pulldown-latex] converte LaTeX em MathML e o [mermaid-rs-renderer] desenha os diagramas Mermaid em SVG, tudo antes de a página aparecer. A página em si não executa nenhum script.
 - **[wry]** e **[tao]** abrem uma janela nativa com o WebView2 do sistema. Nada de Electron nem navegador embutido.
 - **`mdview_preview.dll`** é um manipulador de prévia COM (`IPreviewHandler`, `IInitializeWithFile`) feito com o crate [windows]. O Explorer o carrega num hospedeiro COM `dllhost.exe`, onde uma thread de interface própria hospeda um WebView2 filho com o mesmo renderizador.
 - Um **protocolo próprio** (`mdv://`) entrega a página renderizada e os arquivos relativos ao documento, com CSP que impede a execução de scripts.
@@ -124,7 +129,7 @@ arquivo.md ──► pulldown-cmark ──► HTML + CSS embutido ──► WebV
 src/                         mdview.exe: janela, eventos, recarga ao vivo
   register.rs                integração com o Explorer (HKCU)
 crates/mdview-core/          compartilhado entre o app e a prévia
-  render.rs · style.css      Markdown → HTML, tema claro/escuro
+  render.rs · style.css      Markdown → HTML, sumário, código, fórmulas, diagramas, tema claro/escuro
   protocol.rs                protocolo mdv://
   i18n.rs                    português, inglês e espanhol
 crates/mdview-preview/       mdview_preview.dll: manipulador de prévia COM
@@ -147,10 +152,11 @@ Para publicar uma versão, crie uma tag `vX.Y.Z`. O workflow [`release.yml`](.gi
 
 - [x] Painel de visualização do Explorer (0.2)
 - [x] Interface em vários idiomas (0.2)
-- [ ] Versões para Linux e macOS (0.3)
-- [ ] Realce de sintaxe nos blocos de código
-- [ ] Sumário lateral com os títulos
-- [ ] Diagramas Mermaid e fórmulas matemáticas
+- [x] Instalador para usuários comuns (0.2)
+- [x] Realce de sintaxe, sumário, fórmulas e diagramas Mermaid, tudo sem scripts (0.3)
+- [ ] Versões para Linux e macOS (0.4)
+- [ ] Assinatura de código (fim dos avisos do SmartScreen)
+- [ ] Busca no documento e exportar para PDF pela barra de ferramentas
 
 Sugestões e contribuições são bem-vindas. Veja o [CONTRIBUTING](CONTRIBUTING.md).
 
@@ -158,7 +164,12 @@ Sugestões e contribuições são bem-vindas. Veja o [CONTRIBUTING](CONTRIBUTING
 
 [MIT](LICENSE) © 2026 Charles Morais Magalhães
 
+O MdView se apoia em ótimos projetos de código aberto: [pulldown-cmark], [syntect], [pulldown-latex], [mermaid-rs-renderer] (MIT) e [wry], [tao], [windows] (MIT / Apache-2.0).
+
 [pulldown-cmark]: https://crates.io/crates/pulldown-cmark
 [wry]: https://crates.io/crates/wry
 [tao]: https://crates.io/crates/tao
 [windows]: https://crates.io/crates/windows
+[syntect]: https://crates.io/crates/syntect
+[pulldown-latex]: https://crates.io/crates/pulldown-latex
+[mermaid-rs-renderer]: https://crates.io/crates/mermaid-rs-renderer

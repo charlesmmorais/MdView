@@ -1,6 +1,6 @@
 # Relatório de Contratações
 
-Visualização **instantânea** de Markdown — com *tabelas*, `código`, listas de tarefas e notas de rodapé[^1].
+Visualização **instantânea** de Markdown — com *tabelas*, `código`, fórmulas, diagramas e sumário lateral.
 
 ## Status
 
@@ -8,19 +8,31 @@ Visualização **instantânea** de Markdown — com *tabelas*, `código`, listas
 - [x] Pesquisa de preços concluída
 - [ ] Publicação do edital
 
-> Simples, eficiente e elegante.
-
 | Item | Fundamento | Valor estimado |
 |------|------------|---------------:|
 | Licenças de software | Lei 13.303/2016 | R$ 1.250.000,00 |
 | Suporte técnico | RILC | R$ 340.000,00 |
 
-```rust
-fn main() {
-    println!("Olá, Markdown!");
-}
+## Fluxo
+
+```mermaid
+flowchart LR
+  A[Demanda] --> B{Aprovada?}
+  B -- Sim --> C[Termo de Referência]
+  B -- Não --> D[Arquivar]
+  C --> E((Licitação))
 ```
 
-Pressione <kbd>Esc</kbd> para fechar · <kbd>Ctrl</kbd>+<kbd>F</kbd> para buscar · veja o [status](#status).
+## Cálculo
 
-[^1]: Recarrega sozinho ao salvar o arquivo.
+O preço de referência é a média saneada:
+
+$$\bar{p} = \frac{1}{n}\sum_{i=1}^{n} p_i$$
+
+## Código
+
+```rust
+fn media(precos: &[f64]) -> f64 {
+    precos.iter().sum::<f64>() / precos.len() as f64
+}
+```

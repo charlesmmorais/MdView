@@ -51,6 +51,7 @@ impl Lang {
 /// Textos da interface. Os que contêm HTML estão marcados com `_html`.
 pub struct Strings {
     pub document_type: &'static str,
+    pub toc_title: &'static str,
     pub welcome_drop: &'static str,
     pub drop_here: &'static str,
     pub open_button: &'static str,
@@ -73,6 +74,7 @@ pub struct Strings {
 
 static EN: Strings = Strings {
     document_type: "Markdown Document",
+    toc_title: "Contents",
     welcome_drop: "Drop a Markdown file here, or",
     drop_here: "Drop a Markdown file onto this window.",
     open_button: "Open file…",
@@ -101,6 +103,7 @@ static EN: Strings = Strings {
 
 static PT: Strings = Strings {
     document_type: "Documento Markdown",
+    toc_title: "Sumário",
     welcome_drop: "Arraste um arquivo Markdown para cá, ou",
     drop_here: "Arraste um arquivo Markdown para esta janela.",
     open_button: "Abrir arquivo…",
@@ -129,6 +132,7 @@ static PT: Strings = Strings {
 
 static ES: Strings = Strings {
     document_type: "Documento Markdown",
+    toc_title: "Contenido",
     welcome_drop: "Arrastra un archivo Markdown aquí, o",
     drop_here: "Arrastra un archivo Markdown a esta ventana.",
     open_button: "Abrir archivo…",

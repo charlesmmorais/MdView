@@ -5,6 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+Rich content, still with **no scripts**: every feature below is rendered in Rust before the page is shown, and the page's Content-Security-Policy keeps blocking all scripts.
+
+### Added
+
+- **Table of contents** sidebar built from the headings (levels 1–3), with a button to hide it. Hidden in the preview pane, in narrow windows and when printing.
+- **Syntax highlighting** for code blocks in dozens of languages ([syntect]), with separate light and dark palettes and common aliases (`ts`, `sh`, `yml`, `toml`…).
+- **Math:** `$…$` and `$$…$$` LaTeX formulas rendered as MathML ([pulldown-latex]). Currency such as `R$10 e R$20` or `US$5` is never treated as math.
+- **Mermaid diagrams:** ` ```mermaid ` blocks rendered as SVG ([mermaid-rs-renderer]) in light and dark versions that follow the system theme. Diagrams that cannot be drawn fall back to their source code.
+- Start page for everyday users: **Open file…** button, **Integrate with File Explorer** button (only when not yet integrated) and plain-language tips.
+
+[syntect]: https://crates.io/crates/syntect
+[pulldown-latex]: https://crates.io/crates/pulldown-latex
+[mermaid-rs-renderer]: https://crates.io/crates/mermaid-rs-renderer
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
@@ -51,6 +67,7 @@ First public release. 🎉
 - Icon and version metadata embedded in the executable.
 - One-command installer (`install.ps1`) and x64 and ARM64 builds.
 
-[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/charlesmmorais/MdView/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/charlesmmorais/MdView/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/charlesmmorais/MdView/releases/tag/v0.1.0

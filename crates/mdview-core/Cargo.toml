@@ -13,6 +13,10 @@ repository.workspace = true
 pulldown-cmark.workspace = true
 http.workspace = true
 sys-locale.workspace = true
+syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes", "default-themes", "html", "regex-fancy"] }
+pulldown-latex = "0.8.0"
+miniz_oxide = "0.9.1"
+mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true

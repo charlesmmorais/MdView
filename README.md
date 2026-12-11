@@ -34,10 +34,14 @@ Double-click a `.md` file, or just select it in File Explorer, and read it beaut
 | 🎨 **Elegant** | Segoe UI Variable and Cascadia Code typography, light or dark theme following Windows. |
 | 🌍 **Speaks your language** | Interface in English, Portuguese or Spanish, following the Windows display language. |
 | 📝 **GitHub Flavored Markdown** | Tables, task lists, footnotes, strikethrough, inline HTML and heading anchors. |
+| 🧭 **Table of contents** | A sidebar built from the headings, with a button to hide it. Hidden in the preview pane and narrow windows. |
+| 🌈 **Syntax highlighting** | Code blocks in dozens of languages, with light and dark palettes. |
+| ∑ **Math** | `$…$` and `$$…$$` LaTeX formulas, drawn natively as MathML. Prices like `R$10` are never mistaken for math. |
+| 📊 **Mermaid diagrams** | ` ```mermaid ` blocks (flowcharts, sequence, pie and more) turned into SVG that follows the theme. |
 | 🔄 **Live reload** | Save in your editor and the window refreshes by itself. |
 | 🖼️ **Relative paths** | Relative images and links work. Links to other `.md` files open in the same window. |
 | 🖱️ **Drag and drop** | Drop another `.md` file onto the window to switch to it. |
-| 🔒 **Safe** | Scripts inside documents are blocked by a Content-Security-Policy. External links open in your browser. |
+| 🔒 **Safe** | No script ever runs in a document: everything, diagrams and math included, is rendered in Rust, and a strict Content-Security-Policy blocks the rest. External links open in your browser; links to local programs are ignored. |
 | 🪶 **No admin rights** | File Explorer integration writes to `HKCU` only. |
 
 ### Keyboard shortcuts
@@ -113,7 +117,8 @@ file.md ──► pulldown-cmark ──► HTML + embedded CSS ──► WebView
                                          and the files around it (images, links)
 ```
 
-- **[pulldown-cmark]** turns GitHub Flavored Markdown into HTML. Headings get GitHub-style `id`s so `#section` links work.
+- **[pulldown-cmark]** turns GitHub Flavored Markdown into HTML. Headings get GitHub-style `id`s so `#section` links work, and also feed the table of contents.
+- **Rich content without JavaScript:** [syntect] highlights code, [pulldown-latex] turns LaTeX into MathML and [mermaid-rs-renderer] draws Mermaid diagrams as SVG, all before the page is shown. The page itself runs no script at all.
 - **[wry]** and **[tao]** open a native window backed by the system WebView2. No Electron, no bundled browser.
 - **`mdview_preview.dll`** is a COM preview handler (`IPreviewHandler`, `IInitializeWithFile`) built with the [windows] crate. File Explorer loads it in a `dllhost.exe` COM surrogate, where its own UI thread hosts a child WebView2 with the same renderer.
 - A **custom protocol** (`mdv://`) serves the rendered page and the document's relative files, with a CSP that blocks scripts.
@@ -124,7 +129,7 @@ file.md ──► pulldown-cmark ──► HTML + embedded CSS ──► WebView
 src/                         mdview.exe: window, events, live reload
   register.rs                File Explorer integration (HKCU)
 crates/mdview-core/          shared by the app and the preview
-  render.rs · style.css      Markdown → HTML, light/dark theme
+  render.rs · style.css      Markdown → HTML, TOC, code, math, diagrams, light/dark theme
   protocol.rs                mdv:// protocol
   i18n.rs                    English, Portuguese and Spanish
 crates/mdview-preview/       mdview_preview.dll: COM preview handler
@@ -147,10 +152,11 @@ To publish a release, create a `vX.Y.Z` tag. The [`release.yml`](.github/workflo
 
 - [x] File Explorer preview pane (0.2)
 - [x] Interface in multiple languages (0.2)
-- [ ] Linux and macOS builds (0.3)
-- [ ] Syntax highlighting in code blocks
-- [ ] Table of contents sidebar
-- [ ] Mermaid diagrams and math
+- [x] Installer for everyday users (0.2)
+- [x] Syntax highlighting, table of contents, math and Mermaid diagrams, all without scripts (0.3)
+- [ ] Linux and macOS builds (0.4)
+- [ ] Code signing (no more SmartScreen warnings)
+- [ ] Search inside the document and export to PDF from the toolbar
 
 Suggestions and contributions are welcome. See [CONTRIBUTING](CONTRIBUTING.md).
 
@@ -158,7 +164,12 @@ Suggestions and contributions are welcome. See [CONTRIBUTING](CONTRIBUTING.md).
 
 [MIT](LICENSE) © 2026 Charles Morais Magalhães
 
+MdView stands on great open-source work: [pulldown-cmark], [syntect], [pulldown-latex], [mermaid-rs-renderer] (MIT) and [wry], [tao], [windows] (MIT / Apache-2.0).
+
 [pulldown-cmark]: https://crates.io/crates/pulldown-cmark
 [wry]: https://crates.io/crates/wry
 [tao]: https://crates.io/crates/tao
 [windows]: https://crates.io/crates/windows
+[syntect]: https://crates.io/crates/syntect
+[pulldown-latex]: https://crates.io/crates/pulldown-latex
+[mermaid-rs-renderer]: https://crates.io/crates/mermaid-rs-renderer

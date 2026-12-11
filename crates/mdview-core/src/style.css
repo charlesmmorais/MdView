@@ -108,3 +108,57 @@ a.button {
 a.button:hover { text-decoration: none; border-color: var(--link); }
 a.button.primary { background: var(--link); border-color: var(--link); color: #fff; }
 a.button.primary:hover { filter: brightness(1.08); }
+
+/* ───────── Sumário lateral (sem scripts: checkbox + label) ───────── */
+.toc-toggle { position: absolute; opacity: 0; pointer-events: none; }
+.toc-button {
+  position: fixed; top: 14px; left: 14px; z-index: 3; width: 34px; height: 34px;
+  display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 0 9px;
+  border-radius: 8px; cursor: pointer; background: var(--bg); border: 1px solid var(--border);
+}
+.toc-button span { display: block; height: 2px; border-radius: 1px; background: var(--muted); }
+.toc-button:hover { border-color: var(--link); }
+.toc {
+  position: fixed; top: 0; left: 0; bottom: 0; width: 272px; z-index: 2;
+  overflow-y: auto; padding: 64px 16px 32px 20px; font-size: 14px; line-height: 1.45;
+  background: var(--soft); border-right: 1px solid var(--border);
+}
+.toc-title { margin: 0 0 .6em; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.toc ul { list-style: none; margin: 0; padding: 0; }
+.toc li { margin: 0; }
+.toc li + li { margin-top: 0; }
+.toc a { display: block; padding: 4px 8px; border-radius: 6px; color: var(--fg); }
+.toc a:hover { background: color-mix(in srgb, var(--link) 12%, transparent); text-decoration: none; }
+.toc .l1 a { font-weight: 600; }
+.toc .l2 a { padding-left: 18px; }
+.toc .l3 a { padding-left: 30px; color: var(--muted); font-size: 13px; }
+.toc-toggle:not(:checked) ~ .toc { display: none; }
+body.has-toc main { transition: margin-left .15s; }
+.toc-toggle:checked ~ main { margin-left: 272px; }
+/* Janela estreita: o texto tem prioridade; o sumário some. */
+@media (max-width: 900px) {
+  .toc-toggle:checked ~ main { margin-left: 0; }
+  .toc, .toc-button { display: none; }
+}
+@media print { .toc, .toc-button { display: none !important; } .toc-toggle:checked ~ main { margin-left: 0; } }
+
+/* ───────── Código realçado ───────── */
+pre.hl { color: var(--fg); }
+pre.hl code { color: inherit; }
+
+/* ───────── Fórmulas (MathML) ───────── */
+math { font-size: 1.1em; }
+.math-block { overflow-x: auto; margin: 0 0 1em; padding: .25em 0; }
+.math-block math { display: block; margin: 0 auto; }
+.math-error { color: #cf222e; }
+
+/* ───────── Diagramas (Mermaid → SVG) ───────── */
+figure.mermaid { margin: 0 0 1em; overflow-x: auto; text-align: center; }
+figure.mermaid svg { max-width: 100%; height: auto; }
+.mermaid-dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  .mermaid-light { display: none; }
+  .mermaid-dark { display: block; }
+}
+figure.mermaid-failed { text-align: left; }
+figure.mermaid-failed figcaption { font-size: .8em; color: var(--muted); }
