@@ -1136,6 +1136,7 @@ dependencies = [
  "http",
  "pulldown-cmark",
  "sys-locale",
+ "windows",
  "winreg",
 ]
 
@@ -1147,6 +1148,7 @@ dependencies = [
  "raw-window-handle",
  "windows",
  "windows-core",
+ "winresource",
  "wry",
 ]
 

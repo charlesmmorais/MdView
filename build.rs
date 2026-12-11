@@ -5,8 +5,10 @@ fn main() {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("assets/mdview.ico")
             .set("ProductName", "MdView")
-            .set("FileDescription", "MdView — visualizador de Markdown")
-            .set("LegalCopyright", "© 2026 Charles Morais Magalhães · MIT");
+            .set("FileDescription", "MdView — Markdown viewer")
+            .set("CompanyName", "Charles Morais Magalhães")
+            .set("LegalCopyright", "© 2026 Charles Morais Magalhães · MIT")
+            .set("OriginalFilename", "mdview.exe");
         res.compile().expect("falha ao embutir recursos do Windows");
     }
 }

@@ -12,6 +12,9 @@ repository.workspace = true
 [lib]
 crate-type = ["cdylib"]
 
+[build-dependencies]
+winresource = "0.1.34"
+
 [target.'cfg(windows)'.dependencies]
 mdview-core.workspace = true
 wry.workspace = true

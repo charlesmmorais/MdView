@@ -54,15 +54,44 @@ pub fn webview_data_dir(kind: &str) -> Option<std::path::PathBuf> {
     )
 }
 
-/// Abre um link no programa padrão do sistema (navegador, e-mail...).
+/// Abre um link externo no programa padrão (navegador, e-mail).
+///
+/// Por segurança, só `http`, `https` e `mailto`: um documento não pode fazer o
+/// MdView executar arquivos locais (`file:`) ou protocolos arbitrários.
 pub fn open_external(url: &str) {
+    let lower = url.trim_start().to_ascii_lowercase();
+    if !["http://", "https://", "mailto:"]
+        .iter()
+        .any(|p| lower.starts_with(p))
+    {
+        return;
+    }
     #[cfg(windows)]
-    let cmd = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn();
+    unsafe {
+        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        use windows::core::{HSTRING, PCWSTR, w};
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(url),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
     #[cfg(target_os = "macos")]
-    let cmd = std::process::Command::new("open").arg(url).spawn();
+    let _ = std::process::Command::new("open").arg(url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
-    let cmd = std::process::Command::new("xdg-open").arg(url).spawn();
-    let _ = cmd;
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn so_links_web_e_email() {
+        // Esquemas locais são ignorados (não abrem nada, não entram em pânico).
+        super::open_external("file:///C:/Windows/System32/calc.exe");
+        super::open_external("ms-settings:");
+        super::open_external("javascript:alert(1)");
+    }
 }
