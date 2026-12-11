@@ -49,6 +49,7 @@ use windows::Win32::{
             GetModuleHandleExW,
         },
         Ole::{IObjectWithSite, IObjectWithSite_Impl, IOleWindow, IOleWindow_Impl},
+        Threading::GetCurrentThreadId,
     },
     UI::{
         Input::KeyboardAndMouse::GetFocus,
@@ -62,8 +63,8 @@ use windows::Win32::{
             SIGDN_FILESYSPATH,
         },
         WindowsAndMessaging::{
-            CreateWindowExW, DefWindowProcW, HWND_MESSAGE, MSG, PostMessageW, RegisterClassW,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WNDCLASSW,
+            CreateWindowExW, DefWindowProcW, HWND_MESSAGE, KillTimer, MSG, PostMessageW,
+            RegisterClassW, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WM_TIMER, WNDCLASSW,
         },
     },
 };
@@ -88,7 +89,11 @@ fn log(msg: &str) {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or_default();
-    let line = format!("[{secs:.3}] pid={} {msg}", std::process::id());
+    let line = format!(
+        "[{secs:.3}] pid={} tid={} {msg}",
+        std::process::id(),
+        unsafe { GetCurrentThreadId() }
+    );
     let low =
         std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(r"AppData\LocalLow\MdView"));
     for dir in [data_dir(), low, Some(std::env::temp_dir())]
@@ -112,6 +117,12 @@ fn log(msg: &str) {
     }
 }
 
+/// Registra no log qualquer pânico (o processo é encerrado logo depois).
+fn install_panic_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| std::panic::set_hook(Box::new(|info| log(&format!("PANIC: {info}")))));
+}
+
 // ───────────────────────── fila de trabalho adiado ─────────────────────────
 
 enum Job {
@@ -122,6 +133,7 @@ enum Job {
 }
 
 const WM_RUN_JOBS: u32 = WM_APP + 0x4D44; // "MD"
+const TIMER_ID: usize = 0x4D44;
 
 thread_local! {
     static JOBS: RefCell<VecDeque<Job>> = const { RefCell::new(VecDeque::new()) };
@@ -135,6 +147,8 @@ fn schedule(job: Job) {
             if let Err(e) = unsafe { PostMessageW(Some(hwnd), WM_RUN_JOBS, WPARAM(0), LPARAM(0)) } {
                 log(&format!("PostMessage failed: {e}"));
             }
+            // Reforço: um temporizador da janela, caso o aviso não seja entregue.
+            unsafe { SetTimer(Some(hwnd), TIMER_ID, 150, None) };
         }
         None => log("no pump window"),
     }
@@ -200,8 +214,18 @@ unsafe extern "system" fn pump_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if msg == WM_RUN_JOBS {
-        run_jobs();
+    if msg == WM_RUN_JOBS || (msg == WM_TIMER && wparam.0 == TIMER_ID) {
+        if msg == WM_TIMER {
+            let _ = unsafe { KillTimer(Some(hwnd), TIMER_ID) };
+        }
+        let pending = JOBS.with(|q| q.borrow().len());
+        if pending > 0 {
+            log(&format!(
+                "run jobs ({pending}) via {}",
+                if msg == WM_TIMER { "timer" } else { "message" }
+            ));
+            run_jobs();
+        }
         return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -306,16 +330,24 @@ impl Preview {
     /// Cria o WebView2 (fora de qualquer chamada do Explorer).
     fn build(&self) {
         if self.building.get() {
-            return;
+            return log("build skipped: already building");
         }
         let generation = self.generation.get();
         let (parent, rect, source) = match self.state.try_borrow() {
-            Ok(s) if s.webview.is_none() && !s.parent.is_invalid() => match &s.source {
+            Ok(s) if s.webview.is_some() => return log("build skipped: already built"),
+            Ok(s) if s.parent.is_invalid() => return log("build skipped: no parent window"),
+            Ok(s) => match &s.source {
                 Some(source) => (s.parent, s.rect, source.clone()),
-                None => return,
+                None => return log("build skipped: no source (unloaded)"),
             },
-            _ => return,
+            Err(_) => return log("build skipped: state busy"),
         };
+        log(&format!(
+            "build: parent={:?} rect={}x{}",
+            parent.0,
+            rect.right - rect.left,
+            rect.bottom - rect.top
+        ));
 
         self.building.set(true);
         let lang = Lang::detect();
@@ -481,6 +513,9 @@ impl IPreviewHandler_Impl for Preview_Impl {
 
     fn DoPreview(&self) -> Result<()> {
         log("DoPreview");
+        if self.state.try_borrow().is_ok_and(|s| s.webview.is_some()) {
+            return Ok(());
+        }
         if self
             .state
             .try_borrow()
@@ -605,6 +640,7 @@ pub unsafe extern "system" fn DllGetClassObject(
         return E_POINTER;
     }
     unsafe { *ppv = std::ptr::null_mut() };
+    install_panic_hook();
     log("DllGetClassObject");
     if unsafe { *rclsid } != CLSID_PREVIEW {
         return CLASS_E_CLASSNOTAVAILABLE;
