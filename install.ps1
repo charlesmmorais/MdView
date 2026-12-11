@@ -1,29 +1,39 @@
-# Instalador do MdView — baixa a última versão e integra ao Explorer.
+# MdView installer — downloads the latest release and integrates it with File Explorer.
 #   irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
-# Não exige administrador: instala em %LOCALAPPDATA%\Programs\MdView.
+# No admin rights needed: installs to %LOCALAPPDATA%\Programs\MdView.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+$pt = (Get-UICulture).Name -like 'pt*'
+function Say($en, $ptText) { if ($pt) { $ptText } else { $en } }
 
 $repo = 'charlesmmorais/MdView'
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }
 $dest = Join-Path $env:LOCALAPPDATA 'Programs\MdView'
 
-Write-Host "MdView: procurando a ultima versao ($arch)..." -ForegroundColor Cyan
+Write-Host (Say "MdView: looking for the latest release ($arch)..." "MdView: procurando a ultima versao ($arch)...") -ForegroundColor Cyan
 $release = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ 'User-Agent' = 'mdview-installer' }
 $asset = $release.assets | Where-Object { $_.name -like "*-windows-$arch.zip" } | Select-Object -First 1
-if (-not $asset) { throw "Nenhum pacote para $arch na versao $($release.tag_name)." }
+if (-not $asset) {
+    throw (Say "No $arch package in $($release.tag_name) yet. If it was just published, try again in a few minutes." `
+               "Ainda nao ha pacote $arch na versao $($release.tag_name). Se acabou de ser publicada, tente de novo em alguns minutos.")
+}
 
 $zip = Join-Path $env:TEMP $asset.name
 Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing
 
-Get-Process mdview -ErrorAction SilentlyContinue | Stop-Process -Force
+# Release files in use: the app and the Explorer preview host.
+Get-Process mdview, prevhost -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 300
+
 New-Item -ItemType Directory -Force $dest | Out-Null
 Expand-Archive $zip -DestinationPath $dest -Force
 Remove-Item $zip
+Get-ChildItem $dest -Include *.exe, *.dll -Recurse | Unblock-File
 
-$exe = Join-Path $dest 'mdview.exe'
-Unblock-File $exe
-Start-Process $exe '--register'
+Start-Process (Join-Path $dest 'mdview.exe') '--register'
 
-Write-Host "MdView $($release.tag_name) instalado em $dest" -ForegroundColor Green
+Write-Host (Say "MdView $($release.tag_name) installed to $dest" "MdView $($release.tag_name) instalado em $dest") -ForegroundColor Green
+Write-Host (Say "Tip: select a .md file in File Explorer and press Alt+P for the preview pane." `
+                "Dica: selecione um .md no Explorer e pressione Alt+P para ver o painel de visualizacao.")

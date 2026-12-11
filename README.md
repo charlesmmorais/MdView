@@ -1,146 +1,162 @@
 <div align="center">
 
-<img src="assets/icon-256.png" width="112" alt="Ícone do MdView">
+<img src="assets/icon-256.png" width="112" alt="MdView icon">
 
 # MdView
 
-**Visualizador de Markdown leve, rápido e elegante para Windows.**<br>
-Dê dois cliques num `.md` no Explorer e leia o documento formatado, sem abrir um editor.
+**A lightweight, fast and elegant Markdown viewer for Windows.**<br>
+Double-click a `.md` file, or just select it in File Explorer, and read it beautifully formatted.
+
+**English** · [Português](README.pt-BR.md)
 
 [![CI](https://github.com/charlesmmorais/MdView/actions/workflows/ci.yml/badge.svg)](https://github.com/charlesmmorais/MdView/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/charlesmmorais/MdView?color=7c3aed&label=release)](https://github.com/charlesmmorais/MdView/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/charlesmmorais/MdView/total?color=2563eb)](https://github.com/charlesmmorais/MdView/releases)
-![Plataforma](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
+![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)
 ![Rust](https://img.shields.io/badge/Rust-2024-dea584?logo=rust)
-[![Licença: MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[**Baixar**](https://github.com/charlesmmorais/MdView/releases/latest) · [Recursos](#recursos) · [Instalação](#instalação) · [Como funciona](#como-funciona)
+[**Download**](https://github.com/charlesmmorais/MdView/releases/latest) · [Features](#features) · [Install](#install) · [How it works](#how-it-works)
 
 <br>
 
-<img src="assets/screenshot-light.png" width="49%" alt="MdView no tema claro">
-<img src="assets/screenshot-dark.png" width="49%" alt="MdView no tema escuro">
+<img src="assets/screenshot-light-en.png" width="49%" alt="MdView in light theme">
+<img src="assets/screenshot-dark-en.png" width="49%" alt="MdView in dark theme">
 
 </div>
 
-## Recursos
+## Features
 
 | | |
 |---|---|
-| ⚡ **Instantâneo** | Executável nativo de ~1 MB, sem runtime. Abre antes de você piscar. |
-| 🎨 **Elegante** | Tipografia Segoe UI Variable / Cascadia Code e tema claro ou escuro seguindo o Windows. |
-| 📝 **GitHub Flavored Markdown** | Tabelas, listas de tarefas, notas de rodapé, tachado, HTML embutido e âncoras nos títulos. |
-| 🔄 **Recarga ao vivo** | Salvou no editor, a janela atualiza sozinha. |
-| 🖼️ **Caminhos relativos** | Imagens e links relativos funcionam. Links para outros `.md` abrem na mesma janela. |
-| 🖱️ **Arrastar e soltar** | Solte outro `.md` na janela para trocá-lo. |
-| 🔒 **Seguro** | Scripts dentro dos documentos são bloqueados por Content-Security-Policy. Links externos abrem no navegador. |
-| 🪶 **Sem administrador** | A integração com o Explorer grava só em `HKCU`. |
+| 👁️ **Preview pane** | Select a `.md` file in File Explorer and see it rendered in the preview pane (<kbd>Alt</kbd>+<kbd>P</kbd>), with no window to open. |
+| ⚡ **Instant** | Native ~1 MB executable, no runtime. It opens before you blink. |
+| 🎨 **Elegant** | Segoe UI Variable and Cascadia Code typography, light or dark theme following Windows. |
+| 🌍 **Speaks your language** | Interface in English, Portuguese or Spanish, following the Windows display language. |
+| 📝 **GitHub Flavored Markdown** | Tables, task lists, footnotes, strikethrough, inline HTML and heading anchors. |
+| 🔄 **Live reload** | Save in your editor and the window refreshes by itself. |
+| 🖼️ **Relative paths** | Relative images and links work. Links to other `.md` files open in the same window. |
+| 🖱️ **Drag and drop** | Drop another `.md` file onto the window to switch to it. |
+| 🔒 **Safe** | Scripts inside documents are blocked by a Content-Security-Policy. External links open in your browser. |
+| 🪶 **No admin rights** | File Explorer integration writes to `HKCU` only. |
 
-### Atalhos
+### Keyboard shortcuts
 
-| Tecla | Ação |
+| Key | Action |
 |---|---|
-| <kbd>Esc</kbd> · <kbd>Ctrl</kbd>+<kbd>W</kbd> | Fechar |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Buscar no documento |
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Imprimir ou salvar como PDF |
-| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / roda do mouse | Zoom |
-| <kbd>F5</kbd> | Recarregar |
+| <kbd>Esc</kbd> · <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find in document |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Print or save as PDF |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / mouse wheel | Zoom |
+| <kbd>F5</kbd> | Reload |
 
-## Instalação
+## Install
 
-### Em um comando (recomendado)
+### One command (recommended)
 
-No PowerShell:
+In PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
 ```
 
-O script baixa a última versão para a sua arquitetura (x64 ou ARM64), instala em `%LOCALAPPDATA%\Programs\MdView` e associa os arquivos `.md`.
+The script downloads the latest release for your architecture (x64 or ARM64), installs it to `%LOCALAPPDATA%\Programs\MdView`, associates `.md` files and enables the preview pane.
 
 ### Manual
 
-1. Baixe o `MdView-…-windows-x64.zip` (ou `arm64`) em [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest).
-2. Extraia numa pasta fixa, por exemplo `%LOCALAPPDATA%\Programs\MdView`.
-3. Rode uma vez:
+1. Download `MdView-…-windows-x64.zip` (or `arm64`) from [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest).
+2. Extract it to a permanent folder, such as `%LOCALAPPDATA%\Programs\MdView`. Keep `mdview.exe` and `mdview_preview.dll` together.
+3. Run once:
 
    ```powershell
    .\mdview.exe --register
    ```
 
 > [!NOTE]
-> Se outro programa já abre `.md` por padrão, o Windows protege essa escolha. Clique com o botão direito num `.md` e escolha **Abrir com → Escolher outro aplicativo → MdView → Sempre**.
+> If another app is already the default for `.md` files, Windows protects that choice. Right-click a `.md` file and choose **Open with → Choose another app → MdView → Always**.
+> The preview pane works regardless of which app is the default.
 
 > [!TIP]
-> O executável ainda não tem assinatura digital, então o SmartScreen pode avisar na primeira execução. Clique em **Mais informações → Executar assim mesmo**. Os hashes SHA-256 de cada versão estão em `SHA256SUMS.txt`.
+> The executable is not code-signed yet, so SmartScreen may warn you the first time. Click **More info → Run anyway**. SHA-256 hashes for every release are in `SHA256SUMS.txt`.
 
-**Requisito:** Microsoft Edge WebView2 Runtime, que já vem no Windows 10 (versões atuais) e no Windows 11.
+**Requirement:** Microsoft Edge WebView2 Runtime, which ships with Windows 11 and current Windows 10 builds.
 
-### Desinstalar
+### Uninstall
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\MdView\mdview.exe" --unregister
-Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\MdView"
+Stop-Process -Name prevhost -ErrorAction SilentlyContinue   # releases the preview DLL
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\MdView", "$env:LOCALAPPDATA\MdView"
 ```
 
-## Uso
+## Usage
 
 ```text
-mdview <arquivo.md>     abre o arquivo
-mdview                  abre a janela vazia (arraste um .md para ela)
-mdview --register       integra ao Explorer
-mdview --unregister     remove a integração
+mdview <file.md>        open a file
+mdview                  open an empty window (drop a .md file onto it)
+mdview --register       integrate with File Explorer (open with + preview pane)
+mdview --unregister     remove the integration
 ```
 
-## Como funciona
+To force a language, set `MDVIEW_LANG` to `en`, `pt-BR` or `es`.
+
+## How it works
 
 ```text
-arquivo.md ──► pulldown-cmark ──► HTML + CSS embutido ──► WebView2 (wry) ──► janela nativa (tao)
-                 (GFM)                │
-                                      └── protocolo interno mdv:// serve o .md e
-                                          os arquivos ao redor (imagens, links)
+file.md ──► pulldown-cmark ──► HTML + embedded CSS ──► WebView2 (wry)
+              (GFM)                  │                      │
+                                     │                      ├── window (tao)          mdview.exe
+                                     │                      └── preview pane (COM)    mdview_preview.dll
+                                     └── internal mdv:// protocol serves the .md
+                                         and the files around it (images, links)
 ```
 
-- **[pulldown-cmark]** converte o Markdown (GFM) em HTML. Os títulos ganham `id` no estilo do GitHub, para que links `#secao` funcionem.
-- **[wry]** e **[tao]** abrem uma janela nativa com o WebView2 do sistema. Nada de Electron nem navegador embutido.
-- Um **protocolo próprio** (`mdv://`) entrega a página renderizada e os arquivos relativos ao documento, com CSP que impede a execução de scripts.
-- Uma **thread de vigilância** compara a data de modificação do arquivo e recarrega a página quando ela muda.
-- A **integração com o Explorer** registra o ProgId `MdView.Markdown` em `HKCU\Software\Classes`.
+- **[pulldown-cmark]** turns GitHub Flavored Markdown into HTML. Headings get GitHub-style `id`s so `#section` links work.
+- **[wry]** and **[tao]** open a native window backed by the system WebView2. No Electron, no bundled browser.
+- **`mdview_preview.dll`** is a COM preview handler (`IPreviewHandler`, `IInitializeWithFile`) built with the [windows] crate. File Explorer loads it in `prevhost.exe` and it hosts a child WebView2 with the same renderer.
+- A **custom protocol** (`mdv://`) serves the rendered page and the document's relative files, with a CSP that blocks scripts.
+- A **watcher thread** checks the file's modification time and reloads the page when it changes.
+- **File Explorer integration** registers the `MdView.Markdown` ProgId and the preview handler under `HKCU\Software\Classes`.
 
 ```text
-src/
-├── main.rs        janela, WebView, protocolo mdv://, recarga ao vivo
-├── render.rs      Markdown → HTML e âncoras dos títulos
-├── style.css      tema claro/escuro e estilos de impressão
-└── register.rs    associação com o Explorer (HKCU)
+src/                         mdview.exe: window, events, live reload
+  register.rs                File Explorer integration (HKCU)
+crates/mdview-core/          shared by the app and the preview
+  render.rs · style.css      Markdown → HTML, light/dark theme
+  protocol.rs                mdv:// protocol
+  i18n.rs                    English, Portuguese and Spanish
+crates/mdview-preview/       mdview_preview.dll: COM preview handler
 ```
 
-## Compilar a partir do código
+## Building from source
 
-Requer [Rust](https://rustup.rs) 1.85 ou mais recente.
+Requires [Rust](https://rustup.rs) 1.85 or newer.
 
 ```powershell
 git clone https://github.com/charlesmmorais/MdView
 cd MdView
-cargo build --release
-# → target\release\mdview.exe
+cargo build --workspace --release
+# → target\release\mdview.exe and target\release\mdview_preview.dll
 ```
 
-Para publicar uma versão, crie uma tag `vX.Y.Z`. O workflow [`release.yml`](.github/workflows/release.yml) compila para x64 e ARM64 e publica a release com as notas do [CHANGELOG](CHANGELOG.md).
+To publish a release, create a `vX.Y.Z` tag. The [`release.yml`](.github/workflows/release.yml) workflow builds x64 and ARM64 and publishes the release with notes from the [CHANGELOG](CHANGELOG.md).
 
-## Roteiro
+## Roadmap
 
-- [ ] Prévia no painel de visualização do Explorer (`IPreviewHandler`)
-- [ ] Realce de sintaxe nos blocos de código
-- [ ] Sumário lateral com os títulos
-- [ ] Diagramas Mermaid e fórmulas matemáticas
+- [x] File Explorer preview pane (0.2)
+- [x] Interface in multiple languages (0.2)
+- [ ] Linux and macOS builds (0.3)
+- [ ] Syntax highlighting in code blocks
+- [ ] Table of contents sidebar
+- [ ] Mermaid diagrams and math
 
-Sugestões e contribuições são bem-vindas. Veja o [CONTRIBUTING](CONTRIBUTING.md).
+Suggestions and contributions are welcome. See [CONTRIBUTING](CONTRIBUTING.md).
 
-## Licença
+## License
 
 [MIT](LICENSE) © 2026 Charles Morais Magalhães
 
 [pulldown-cmark]: https://crates.io/crates/pulldown-cmark
 [wry]: https://crates.io/crates/wry
 [tao]: https://crates.io/crates/tao
+[windows]: https://crates.io/crates/windows

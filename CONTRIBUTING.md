@@ -1,17 +1,25 @@
-# Contribuindo com o MdView
+# Contributing to MdView
 
-Obrigado pelo interesse!
+Thanks for your interest! Contributions in English or Portuguese are welcome.
 
-1. Abra uma [issue](https://github.com/charlesmmorais/MdView/issues) descrevendo o bug ou a ideia antes de mudanças grandes.
-2. Faça um fork e crie um branch a partir de `main`.
-3. Antes de abrir o pull request, rode:
+1. Open an [issue](https://github.com/charlesmmorais/MdView/issues) describing the bug or idea before large changes.
+2. Fork the repository and create a branch from `main`.
+3. Before opening a pull request, run:
 
    ```powershell
    cargo fmt --all
-   cargo clippy --all-targets -- -D warnings
-   cargo test
+   cargo clippy --workspace --all-targets -- -D warnings
+   cargo test --workspace
    ```
 
-4. Registre a mudança na seção **[Não lançado]** do [CHANGELOG](CHANGELOG.md).
+4. Add your change to the **[Unreleased]** section of the [CHANGELOG](CHANGELOG.md).
 
-Princípios do projeto: **simples, eficiente e elegante**. Prefira poucas dependências, binário pequeno e nenhuma configuração obrigatória.
+### Translations
+
+Interface text lives in [`crates/mdview-core/src/i18n.rs`](crates/mdview-core/src/i18n.rs). To add a language, add a `Lang` variant, its `Strings` table and the language tag in `from_tag`.
+
+### Testing the preview pane
+
+The preview handler runs inside `prevhost.exe`. After rebuilding `mdview_preview.dll`, stop that process (`Stop-Process -Name prevhost`) so File Explorer loads the new version.
+
+Project principles: **simple, efficient and elegant**. Prefer few dependencies, a small binary and no required configuration.

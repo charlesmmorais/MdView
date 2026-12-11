@@ -1,27 +1,48 @@
 # Changelog
 
-Todas as mudanças relevantes do projeto são registradas aqui.
-O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/).
+All notable changes to this project are documented here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Não lançado]
+## [Unreleased]
+
+## [0.2.0] - 2026-12-11
+
+### Added
+
+- **File Explorer preview pane:** select a `.md` file and see it rendered without opening a window (`mdview_preview.dll`, a COM preview handler).
+- **Multiple languages:** the interface follows the Windows display language (English, Portuguese, Spanish). `MDVIEW_LANG` forces a language.
+- README in English and Portuguese.
+- The installer detects the system language and stops `prevhost.exe` before updating the preview DLL.
+
+### Changed
+
+- The code is now a Cargo workspace: `mdview-core` (rendering, protocol, languages) is shared by the app and the preview.
+- WebView2 data now lives in `%LOCALAPPDATA%\MdView`, so MdView also works when installed under `Program Files`.
+- Release packages are a single `.zip` with `mdview.exe` and `mdview_preview.dll`.
+- GitHub Actions updated to their current major versions.
+
+### Fixed
+
+- Malformed `%` sequences in a link no longer risk a crash.
 
 ## [0.1.0] - 2026-12-11
 
-Primeira versão pública. 🎉
+First public release. 🎉
 
-### Adicionado
+### Added
 
-- Visualização de Markdown no padrão GitHub (tabelas, listas de tarefas, notas de rodapé, tachado, HTML embutido).
-- Âncoras automáticas nos títulos, no estilo do GitHub.
-- Tema claro e escuro seguindo o Windows, com estilos próprios para impressão.
-- Recarga automática quando o arquivo é salvo.
-- Imagens e links relativos; links para outros `.md` abrem na mesma janela.
-- Arrastar e soltar arquivos `.md` na janela.
-- Links externos abertos no navegador padrão.
-- Bloqueio de scripts dos documentos por Content-Security-Policy.
-- Integração com o Explorer sem administrador: `--register` e `--unregister`.
-- Ícone e metadados de versão embutidos no executável.
-- Instalador em um comando (`install.ps1`) e builds para x64 e ARM64.
+- GitHub Flavored Markdown viewer (tables, task lists, footnotes, strikethrough, inline HTML).
+- GitHub-style heading anchors.
+- Light and dark theme following Windows, with print styles.
+- Live reload when the file is saved.
+- Relative images and links; links to other `.md` files open in the same window.
+- Drag and drop `.md` files onto the window.
+- External links open in the default browser.
+- Document scripts blocked by Content-Security-Policy.
+- File Explorer integration without admin rights: `--register` and `--unregister`.
+- Icon and version metadata embedded in the executable.
+- One-command installer (`install.ps1`) and x64 and ARM64 builds.
 
-[Não lançado]: https://github.com/charlesmmorais/MdView/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/charlesmmorais/MdView/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/charlesmmorais/MdView/releases/tag/v0.1.0

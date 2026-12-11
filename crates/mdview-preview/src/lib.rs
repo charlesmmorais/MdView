@@ -76,7 +76,7 @@ fn busy() -> Error {
 
 fn bounds(r: RECT) -> Rect {
     Rect {
-        position: PhysicalPosition::new(0, 0).into(),
+        position: PhysicalPosition::new(r.left, r.top).into(),
         size: PhysicalSize::new(
             (r.right - r.left).max(0) as u32,
             (r.bottom - r.top).max(0) as u32,
