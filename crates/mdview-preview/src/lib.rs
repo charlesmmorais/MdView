@@ -22,8 +22,8 @@
 
 use mdview_core::{
     Lang, PREVIEW_CLSID_U128, background, data_dir, open_external,
-    protocol::{self, SCHEME, path_to_url},
-    system_dark, webview_data_dir,
+    protocol::{self, SCHEME, base_url, path_to_url},
+    render, system_dark, webview_data_dir,
 };
 use raw_window_handle::{
     HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
@@ -42,14 +42,19 @@ use windows::Win32::{
         E_POINTER, E_UNEXPECTED, HWND, RECT, S_FALSE,
     },
     System::{
-        Com::{IClassFactory, IClassFactory_Impl},
+        Com::{CoTaskMemFree, IClassFactory, IClassFactory_Impl, IStream},
         Ole::{IObjectWithSite, IObjectWithSite_Impl, IOleWindow, IOleWindow_Impl},
     },
     UI::{
         Input::KeyboardAndMouse::GetFocus,
         Shell::{
-            IPreviewHandler, IPreviewHandler_Impl, IPreviewHandlerFrame,
-            PropertiesSystem::{IInitializeWithFile, IInitializeWithFile_Impl},
+            IInitializeWithItem, IInitializeWithItem_Impl, IPreviewHandler, IPreviewHandler_Impl,
+            IPreviewHandlerFrame, IShellItem,
+            PropertiesSystem::{
+                IInitializeWithFile, IInitializeWithFile_Impl, IInitializeWithStream,
+                IInitializeWithStream_Impl,
+            },
+            SIGDN_FILESYSPATH,
         },
         WindowsAndMessaging::{KillTimer, MSG, SetTimer},
     },
@@ -67,24 +72,35 @@ const CLSID_PREVIEW: GUID = GUID::from_u128(PREVIEW_CLSID_U128);
 
 // ───────────────────────── diagnóstico ─────────────────────────
 
-/// Registro em `%LOCALAPPDATA%\MdView\preview.log` (limitado a ~256 KB).
+/// Registro em `preview.log` (limitado a ~256 KB). Tenta, em ordem:
+/// `%LOCALAPPDATA%\MdView`, `%USERPROFILE%\AppData\LocalLow\MdView` (processo de
+/// baixa integridade) e `%TEMP%`.
 fn log(msg: &str) {
-    let Some(dir) = data_dir() else { return };
-    let _ = std::fs::create_dir_all(&dir);
-    let file = dir.join("preview.log");
-    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 256 * 1024) {
-        let _ = std::fs::remove_file(&file);
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(file)
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or_default();
+    let line = format!("[{secs:.3}] pid={} {msg}", std::process::id());
+    let low =
+        std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(r"AppData\LocalLow\MdView"));
+    for dir in [data_dir(), low, Some(std::env::temp_dir())]
+        .into_iter()
+        .flatten()
     {
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or_default();
-        let _ = writeln!(f, "[{secs:.3}] pid={} {msg}", std::process::id());
+        let _ = std::fs::create_dir_all(&dir);
+        let file = dir.join("preview.log");
+        if std::fs::metadata(&file).is_ok_and(|m| m.len() > 256 * 1024) {
+            let _ = std::fs::remove_file(&file);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)
+        {
+            if writeln!(f, "{line}").is_ok() {
+                return;
+            }
+        }
     }
 }
 
@@ -130,13 +146,28 @@ unsafe extern "system" fn run_jobs(_: HWND, _: u32, id: usize, _: u32) {
 struct State {
     parent: HWND,
     rect: RECT,
-    path: Option<PathBuf>,
+    source: Option<Source>,
     site: Option<IUnknown>,
     webview: Option<WebView>,
     context: Option<WebContext>,
 }
 
-#[implement(IPreviewHandler, IInitializeWithFile, IObjectWithSite, IOleWindow)]
+/// O que mostrar: um arquivo no disco (imagens e links relativos funcionam)
+/// ou o conteúdo entregue por stream, quando o Explorer não informa o caminho.
+#[derive(Clone)]
+enum Source {
+    File(PathBuf),
+    Text(String),
+}
+
+#[implement(
+    IPreviewHandler,
+    IInitializeWithFile,
+    IInitializeWithItem,
+    IInitializeWithStream,
+    IObjectWithSite,
+    IOleWindow
+)]
 #[derive(Default)]
 struct Preview {
     state: RefCell<State>,
@@ -179,23 +210,35 @@ impl Preview {
             return;
         }
         let generation = self.generation.get();
-        let (parent, rect, path) = match self.state.try_borrow() {
-            Ok(s) if s.webview.is_none() && !s.parent.is_invalid() => match &s.path {
-                Some(path) => (s.parent, s.rect, path.clone()),
+        let (parent, rect, source) = match self.state.try_borrow() {
+            Ok(s) if s.webview.is_none() && !s.parent.is_invalid() => match &s.source {
+                Some(source) => (s.parent, s.rect, source.clone()),
                 None => return,
             },
             _ => return,
         };
 
-        log(&format!("build start: {}", path.display()));
         self.building.set(true);
         let lang = Lang::detect();
+        let (url, home) = match source {
+            Source::File(path) => {
+                log(&format!("build start: {}", path.display()));
+                (path_to_url(&path), None)
+            }
+            Source::Text(text) => {
+                log(&format!("build start: stream ({} bytes)", text.len()));
+                (
+                    format!("{}/", base_url()),
+                    Some(render::page("", &text, lang, true)),
+                )
+            }
+        };
         let mut context = WebContext::new(webview_data_dir("Preview"));
         let result = WebViewBuilder::new_with_web_context(&mut context)
             .with_bounds(bounds(rect))
             .with_background_color(background(system_dark()))
             .with_custom_protocol(SCHEME.into(), move |_, req| {
-                protocol::serve(req.uri().path(), lang, true, None)
+                protocol::serve(req.uri().path(), lang, true, home.as_deref())
             })
             .with_navigation_handler(|url| {
                 if protocol::is_internal(&url) {
@@ -208,7 +251,7 @@ impl Preview {
                 open_external(&url);
                 NewWindowResponse::Deny
             })
-            .with_url(path_to_url(&path))
+            .with_url(url)
             .build_as_child(&Parent(parent));
         self.building.set(false);
 
@@ -223,7 +266,7 @@ impl Preview {
         // Descarregada enquanto criávamos? Descarta.
         let stale = self.generation.get() != generation;
         match self.state.try_borrow_mut() {
-            Ok(mut s) if !stale && s.path.is_some() => {
+            Ok(mut s) if !stale && s.source.is_some() => {
                 let _ = webview.set_bounds(bounds(s.rect));
                 s.webview = Some(webview);
                 s.context = Some(context);
@@ -255,12 +298,56 @@ impl Preview {
     }
 }
 
+impl Preview {
+    fn set_source(&self, source: Source) -> Result<()> {
+        self.state.try_borrow_mut().map_err(|_| busy())?.source = Some(source);
+        Ok(())
+    }
+}
+
 impl IInitializeWithFile_Impl for Preview_Impl {
     fn Initialize(&self, pszfilepath: &PCWSTR, _grfmode: u32) -> Result<()> {
         let path = unsafe { pszfilepath.to_string() }.map_err(|_| Error::from(E_INVALIDARG))?;
-        log(&format!("Initialize: {path}"));
-        self.state.try_borrow_mut().map_err(|_| busy())?.path = Some(PathBuf::from(path));
-        Ok(())
+        log(&format!("InitializeWithFile: {path}"));
+        self.set_source(Source::File(PathBuf::from(path)))
+    }
+}
+
+impl IInitializeWithItem_Impl for Preview_Impl {
+    fn Initialize(&self, psi: Ref<IShellItem>, _grfmode: u32) -> Result<()> {
+        let item = psi.ok()?;
+        let pwstr = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }?;
+        let path = unsafe { pwstr.to_string() };
+        unsafe { CoTaskMemFree(Some(pwstr.0 as *const c_void)) };
+        let path = path.map_err(|_| Error::from(E_INVALIDARG))?;
+        log(&format!("InitializeWithItem: {path}"));
+        self.set_source(Source::File(PathBuf::from(path)))
+    }
+}
+
+impl IInitializeWithStream_Impl for Preview_Impl {
+    fn Initialize(&self, pstream: Ref<IStream>, _grfmode: u32) -> Result<()> {
+        const LIMIT: usize = 16 * 1024 * 1024;
+        let stream = pstream.ok()?;
+        let mut bytes = Vec::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let mut read = 0u32;
+            let hr =
+                unsafe { stream.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut read)) };
+            if hr.is_err() {
+                log(&format!("InitializeWithStream: read error {hr:?}"));
+                return Err(hr.into());
+            }
+            bytes.extend_from_slice(&buf[..read as usize]);
+            if read == 0 || bytes.len() > LIMIT {
+                break;
+            }
+        }
+        log(&format!("InitializeWithStream: {} bytes", bytes.len()));
+        let text = String::from_utf8_lossy(&bytes);
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned();
+        self.set_source(Source::Text(text))
     }
 }
 
@@ -269,6 +356,7 @@ impl IPreviewHandler_Impl for Preview_Impl {
         if prc.is_null() {
             return Err(E_INVALIDARG.into());
         }
+        log("SetWindow");
         let mut s = self.state.try_borrow_mut().map_err(|_| busy())?;
         s.parent = hwnd;
         s.rect = unsafe { *prc };
@@ -292,7 +380,13 @@ impl IPreviewHandler_Impl for Preview_Impl {
 
     fn DoPreview(&self) -> Result<()> {
         log("DoPreview");
-        if self.state.try_borrow().map_err(|_| busy())?.path.is_none() {
+        if self
+            .state
+            .try_borrow()
+            .map_err(|_| busy())?
+            .source
+            .is_none()
+        {
             return Err(E_UNEXPECTED.into());
         }
         schedule(Job::Build(self.to_object()));
@@ -303,7 +397,7 @@ impl IPreviewHandler_Impl for Preview_Impl {
         log("Unload");
         self.generation.set(self.generation.get().wrapping_add(1));
         let mut s = self.state.try_borrow_mut().map_err(|_| busy())?;
-        s.path = None;
+        s.source = None;
         if let Some(webview) = s.webview.take() {
             schedule(Job::Destroy(webview, s.context.take()));
         }
@@ -386,6 +480,7 @@ impl IClassFactory_Impl for Factory_Impl {
         if !punkouter.is_null() {
             return Err(CLASS_E_NOAGGREGATION.into());
         }
+        log("CreateInstance");
         let unknown: IUnknown = Preview::default().into();
         unsafe { unknown.query(riid, ppvobject).ok() }
     }
@@ -409,6 +504,7 @@ pub unsafe extern "system" fn DllGetClassObject(
         return E_POINTER;
     }
     unsafe { *ppv = std::ptr::null_mut() };
+    log("DllGetClassObject");
     if unsafe { *rclsid } != CLSID_PREVIEW {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
