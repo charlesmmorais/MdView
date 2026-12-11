@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   It runs in its own `dllhost.exe` COM surrogate with a dedicated UI thread, so it never blocks File Explorer, and accepts files by stream, shell item or path.
   Diagnostics go to `preview.log` under `%LOCALAPPDATA%\MdView` (or `AppData\LocalLow\MdView`).
 - **Multiple languages:** the interface follows the Windows display language (English, Portuguese, Spanish). `MDVIEW_LANG` forces a language.
+- **Installer** (`MdView-…-setup-x64.exe` / `arm64`): a simple wizard in English, Portuguese or Spanish, per-user with no admin rights, Start menu shortcut, and uninstall from Settings → Apps.
+- `--silent` for `--register` / `--unregister` (no window, exit code reports success).
 - README in English and Portuguese.
 - The installer detects the system language and stops `prevhost.exe` before updating the preview DLL.
 

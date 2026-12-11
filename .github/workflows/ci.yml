@@ -31,9 +31,17 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build release
         run: cargo build --workspace --release --locked
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp /DAppVersion=0.0.0 /DArch=x64 "/DBinDir=..\target\release" installer\mdview.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
       - uses: actions/upload-artifact@v7
         with:
           name: mdview-dev-x64
           path: |
             target/release/mdview.exe
             target/release/mdview_preview.dll
+            dist/*.exe

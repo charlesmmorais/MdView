@@ -6,6 +6,9 @@
 //!   mdview arquivo.md      abre o arquivo
 //!   mdview --register      integra ao Explorer (duplo clique e painel de visualização)
 //!   mdview --unregister    remove a integração
+//!
+//! Com `--silent`, `--register` e `--unregister` não abrem janela (uso pelo instalador);
+//! o código de saída indica sucesso (0) ou falha (1).
 
 #[cfg(windows)]
 mod register;
@@ -49,13 +52,20 @@ type Shared<T> = Arc<Mutex<T>>;
 
 fn main() -> wry::Result<()> {
     let lang = Lang::detect();
-    let arg = std::env::args_os().nth(1);
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    let silent = args.iter().any(|a| a == "--silent");
+    let arg = args.into_iter().find(|a| a != "--silent");
     let mut home: Option<String> = None;
     let current: Shared<Option<PathBuf>> = Arc::new(Mutex::new(None));
 
     match arg.as_ref().and_then(|a| a.to_str()) {
-        Some("--register") => home = Some(do_register(true, lang)),
-        Some("--unregister") => home = Some(do_register(false, lang)),
+        Some(flag @ ("--register" | "--unregister")) => {
+            let (ok, page) = do_register(flag == "--register", lang);
+            if silent {
+                std::process::exit(if ok { 0 } else { 1 });
+            }
+            home = Some(page);
+        }
         Some(_) => {
             let p = PathBuf::from(arg.unwrap());
             match fs::canonicalize(&p) {
@@ -208,13 +218,14 @@ fn title_for(p: &Path) -> String {
 }
 
 #[cfg(windows)]
-fn do_register(on: bool, lang: Lang) -> String {
+fn do_register(on: bool, lang: Lang) -> (bool, String) {
     let t = lang.t();
     let result = if on {
         register::register(lang)
     } else {
         register::unregister().map(|_| false)
     };
+    let ok = result.is_ok();
     let body = match (on, result) {
         (true, Ok(preview)) => format!(
             "<h1>{}</h1>{}{}",
@@ -233,10 +244,13 @@ fn do_register(on: bool, lang: Lang) -> String {
             render::escape(&e.to_string())
         ),
     };
-    render::message(APP, &body, lang)
+    (ok, render::message(APP, &body, lang))
 }
 
 #[cfg(not(windows))]
-fn do_register(_: bool, lang: Lang) -> String {
-    render::message(APP, lang.t().windows_only_html, lang)
+fn do_register(_: bool, lang: Lang) -> (bool, String) {
+    (
+        false,
+        render::message(APP, lang.t().windows_only_html, lang),
+    )
 }

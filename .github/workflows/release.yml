@@ -48,13 +48,24 @@ jobs:
           $bin = "target/${{ matrix.target }}/release"
           Copy-Item "$bin/mdview.exe", "$bin/mdview_preview.dll", README.md, README.pt-BR.md, LICENSE pkg/
           Compress-Archive -Path pkg/* -DestinationPath "$name.zip"
-          "{0}  {1}" -f (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower(), "$name.zip" |
-            Out-File -Encoding ascii "SHA256SUMS-${{ matrix.arch }}.txt"
+          # Instalador (Inno Setup)
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $ver = $env:TAG.TrimStart('v')
+          & $iscc /Qp "/DAppVersion=$ver" "/DArch=${{ matrix.arch }}" "/DBinDir=..\$bin" installer\mdview.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+          $setup = "MdView-$env:TAG-setup-${{ matrix.arch }}.exe"
+          Move-Item "dist\MdView-$ver-setup-${{ matrix.arch }}.exe" $setup
+          foreach ($f in "$name.zip", $setup) {
+            "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), $f |
+              Out-File -Append -Encoding ascii "SHA256SUMS-${{ matrix.arch }}.txt"
+          }
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.arch }}
           path: |
             MdView-*.zip
+            MdView-*-setup-*.exe
             SHA256SUMS-*.txt
 
   publish:
@@ -81,7 +92,11 @@ jobs:
 
           ---
 
-          ### Install · Instalação
+          ### Download
+          **Windows (most PCs):** `MdView-${{ env.TAG }}-setup-x64.exe` · **Windows on ARM:** `MdView-${{ env.TAG }}-setup-arm64.exe`
+          Run it and click *Next*. No admin rights needed. · Execute e clique em *Avançar*. Não precisa de administrador.
+
+          ### Advanced · Avançado
           ```powershell
           irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
           ```

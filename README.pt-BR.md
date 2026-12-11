@@ -52,36 +52,37 @@ Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o doc
 
 ## Instalação
 
-### Em um comando (recomendado)
+### Instalador (recomendado)
 
-No PowerShell:
+1. Baixe o **`MdView-…-setup-x64.exe`** em [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest) (`arm64` para Windows em ARM).
+2. Execute e clique em **Avançar**. Não precisa de administrador.
 
-```powershell
-irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
-```
-
-O script baixa a última versão para a sua arquitetura (x64 ou ARM64), instala em `%LOCALAPPDATA%\Programs\MdView`, associa os arquivos `.md` e ativa o painel de visualização.
-
-### Manual
-
-1. Baixe o `MdView-…-windows-x64.zip` (ou `arm64`) em [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest).
-2. Extraia numa pasta fixa, por exemplo `%LOCALAPPDATA%\Programs\MdView`. Mantenha `mdview.exe` e `mdview_preview.dll` juntos.
-3. Rode uma vez:
-
-   ```powershell
-   .\mdview.exe --register
-   ```
+Pronto: arquivos `.md` abrem com duplo clique, o painel de visualização do Explorer (<kbd>Alt</kbd>+<kbd>P</kbd>) mostra o documento formatado e o MdView aparece no Menu Iniciar. Para desinstalar, use **Configurações → Aplicativos**, como qualquer programa.
 
 > [!NOTE]
 > Se outro programa já abre `.md` por padrão, o Windows protege essa escolha. Clique com o botão direito num `.md` e escolha **Abrir com → Escolher outro aplicativo → MdView → Sempre**.
 > O painel de visualização funciona seja qual for o programa padrão.
 
 > [!TIP]
-> O executável ainda não tem assinatura digital, então o SmartScreen pode avisar na primeira execução. Clique em **Mais informações → Executar assim mesmo**. Os hashes SHA-256 de cada versão estão em `SHA256SUMS.txt`.
+> O MdView ainda não tem assinatura digital, então o SmartScreen pode avisar na primeira execução. Clique em **Mais informações → Executar assim mesmo**. Os hashes SHA-256 de cada versão estão em `SHA256SUMS.txt`.
+>
+> O Windows pede confirmação antes de mostrar a prévia de arquivos **baixados da internet** (de qualquer tipo). Para dispensar isso nos seus Markdown, rode `Get-ChildItem *.md | Unblock-File` na pasta deles.
 
 **Requisito:** Microsoft Edge WebView2 Runtime, que já vem no Windows 11 e nas versões atuais do Windows 10.
 
+### Avançado
+
+Um comando no PowerShell, sem assistente:
+
+```powershell
+irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
+```
+
+Ou portátil: extraia o `MdView-…-windows-x64.zip` numa pasta fixa (mantenha `mdview.exe` e `mdview_preview.dll` juntos) e rode `.\mdview.exe --register`.
+
 ### Desinstalar
+
+Instalado pelo instalador: **Configurações → Aplicativos → MdView → Desinstalar**. Instalado pelo PowerShell ou pelo `.zip`:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\MdView\mdview.exe" --unregister
@@ -96,6 +97,7 @@ mdview <arquivo.md>     abre o arquivo
 mdview                  abre a janela vazia (arraste um .md para ela)
 mdview --register       integra ao Explorer (abrir com + painel de visualização)
 mdview --unregister     remove a integração
+                        (com --silent, sem abrir janela)
 ```
 
 Para forçar um idioma, defina `MDVIEW_LANG` como `pt-BR`, `en` ou `es`.

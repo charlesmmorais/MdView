@@ -52,36 +52,37 @@ Double-click a `.md` file, or just select it in File Explorer, and read it beaut
 
 ## Install
 
-### One command (recommended)
+### Installer (recommended)
 
-In PowerShell:
+1. Download **`MdView-…-setup-x64.exe`** from [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest) (`arm64` for Windows on ARM).
+2. Run it and click **Next**. No admin rights needed.
 
-```powershell
-irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
-```
-
-The script downloads the latest release for your architecture (x64 or ARM64), installs it to `%LOCALAPPDATA%\Programs\MdView`, associates `.md` files and enables the preview pane.
-
-### Manual
-
-1. Download `MdView-…-windows-x64.zip` (or `arm64`) from [**Releases**](https://github.com/charlesmmorais/MdView/releases/latest).
-2. Extract it to a permanent folder, such as `%LOCALAPPDATA%\Programs\MdView`. Keep `mdview.exe` and `mdview_preview.dll` together.
-3. Run once:
-
-   ```powershell
-   .\mdview.exe --register
-   ```
+That's it: `.md` files open with a double-click, the File Explorer preview pane (<kbd>Alt</kbd>+<kbd>P</kbd>) shows them formatted, and MdView appears in the Start menu. Uninstall it from **Settings → Apps** like any other app.
 
 > [!NOTE]
 > If another app is already the default for `.md` files, Windows protects that choice. Right-click a `.md` file and choose **Open with → Choose another app → MdView → Always**.
 > The preview pane works regardless of which app is the default.
 
 > [!TIP]
-> The executable is not code-signed yet, so SmartScreen may warn you the first time. Click **More info → Run anyway**. SHA-256 hashes for every release are in `SHA256SUMS.txt`.
+> MdView is not code-signed yet, so SmartScreen may warn you the first time. Click **More info → Run anyway**. SHA-256 hashes for every release are in `SHA256SUMS.txt`.
+>
+> Windows asks for confirmation before previewing files **downloaded from the internet** (any file type). To skip it for your Markdown files, run `Get-ChildItem *.md | Unblock-File` in their folder.
 
 **Requirement:** Microsoft Edge WebView2 Runtime, which ships with Windows 11 and current Windows 10 builds.
 
+### Advanced
+
+One PowerShell command, without the wizard:
+
+```powershell
+irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
+```
+
+Or portable: extract `MdView-…-windows-x64.zip` to a permanent folder (keep `mdview.exe` and `mdview_preview.dll` together) and run `.\mdview.exe --register`.
+
 ### Uninstall
+
+Installed with the installer: **Settings → Apps → MdView → Uninstall**. Installed with PowerShell or the `.zip`:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\MdView\mdview.exe" --unregister
@@ -96,6 +97,7 @@ mdview <file.md>        open a file
 mdview                  open an empty window (drop a .md file onto it)
 mdview --register       integrate with File Explorer (open with + preview pane)
 mdview --unregister     remove the integration
+                        (add --silent to skip the window)
 ```
 
 To force a language, set `MDVIEW_LANG` to `en`, `pt-BR` or `es`.
