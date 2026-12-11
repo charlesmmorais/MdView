@@ -29,7 +29,7 @@ jobs:
           - arch: arm64
             target: aarch64-pc-windows-msvc
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - uses: dtolnay/rust-toolchain@stable
@@ -39,24 +39,22 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - name: Compilar
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: cargo build --workspace --release --locked --target ${{ matrix.target }}
       - name: Empacotar
         shell: pwsh
         run: |
           $name = "MdView-$env:TAG-windows-${{ matrix.arch }}"
           New-Item -ItemType Directory -Force pkg | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/mdview.exe", README.md, LICENSE pkg/
+          $bin = "target/${{ matrix.target }}/release"
+          Copy-Item "$bin/mdview.exe", "$bin/mdview_preview.dll", README.md, README.pt-BR.md, LICENSE pkg/
           Compress-Archive -Path pkg/* -DestinationPath "$name.zip"
-          Copy-Item "target/${{ matrix.target }}/release/mdview.exe" "$name.exe"
-          foreach ($f in "$name.zip", "$name.exe") {
-            "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), $f | Out-File -Append -Encoding ascii "SHA256SUMS-${{ matrix.arch }}.txt"
-          }
-      - uses: actions/upload-artifact@v4
+          "{0}  {1}" -f (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower(), "$name.zip" |
+            Out-File -Encoding ascii "SHA256SUMS-${{ matrix.arch }}.txt"
+      - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.arch }}
           path: |
             MdView-*.zip
-            MdView-*.exe
             SHA256SUMS-*.txt
 
   publish:
@@ -64,10 +62,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -83,15 +81,16 @@ jobs:
 
           ---
 
-          ### Instalação rápida
+          ### Install · Instalação
           ```powershell
           irm https://raw.githubusercontent.com/charlesmmorais/MdView/main/install.ps1 | iex
           ```
+          Or download the `.zip` for your architecture (x64 or ARM64), extract it and run `mdview.exe --register`.
           Ou baixe o `.zip` da sua arquitetura (x64 ou ARM64), extraia e rode `mdview.exe --register`.
           EOF
           cat dist/SHA256SUMS-*.txt > dist/SHA256SUMS.txt
           rm dist/SHA256SUMS-*.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
           name: MdView ${{ env.TAG }}

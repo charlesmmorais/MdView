@@ -89,3 +89,8 @@ tr:nth-child(2n) td { background: color-mix(in srgb, var(--soft) 60%, transparen
   pre, blockquote, table, img { break-inside: avoid; }
   a { color: inherit; text-decoration: underline; }
 }
+
+/* Painel de visualização do Explorer: espaço é precioso. */
+body.compact { padding: 16px 20px 32px; font-size: 14px; }
+body.compact h1 { font-size: 1.7em; }
+body.compact h2 { font-size: 1.35em; }

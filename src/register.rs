@@ -1,32 +1,40 @@
 //! Integração com o Explorer (somente HKCU — não exige administrador).
 //!
-//! Cria o ProgId `MdView.Markdown`, associa-o a `.md` / `.markdown` em
-//! "Abrir com" e, se a extensão ainda não tiver programa padrão, torna-o padrão.
+//! - ProgId `MdView.Markdown` e entrada em "Abrir com" para `.md` / `.markdown` / `.mdown`;
+//! - manipulador de prévia (`mdview_preview.dll`) para o painel de visualização.
 
+use mdview_core::{Lang, PREVIEW_CLSID};
 use std::io;
 use winreg::{RegKey, enums::*};
 
 const PROGID: &str = "MdView.Markdown";
 const EXTS: [&str; 3] = [".md", ".markdown", ".mdown"];
+const PREVIEW_DLL: &str = "mdview_preview.dll";
+const PREVIEW_NAME: &str = "MdView Markdown Preview";
+/// Chave padrão do Windows para manipuladores de prévia.
+const PREVIEW_SHELLEX: &str = r"shellex\{8895b1c6-b41f-4c1c-a562-0d564250836f}";
+/// Processo hospedeiro de prévias de 64 bits (prevhost.exe).
+const PREVHOST_APPID: &str = "{6d2b5079-2f0b-48dd-ab7f-97cec514d30b}";
+const PREVIEW_HANDLERS: &str = r"Software\Microsoft\Windows\CurrentVersion\PreviewHandlers";
 
-pub fn register() -> io::Result<()> {
+/// Registra o MdView. Retorna `true` se a prévia também foi registrada.
+pub fn register(lang: Lang) -> io::Result<bool> {
     let exe = std::env::current_exe()?;
-    let exe = exe.to_string_lossy();
-    let exe_name = std::path::Path::new(exe.as_ref())
+    let exe_s = exe.to_string_lossy();
+    let exe_name = exe
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "mdview.exe".into());
-    let classes = RegKey::predef(HKEY_CURRENT_USER)
-        .create_subkey(r"Software\Classes")?
-        .0;
-    let open_cmd = format!("\"{exe}\" \"%1\"");
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let classes = hkcu.create_subkey(r"Software\Classes")?.0;
+    let open_cmd = format!("\"{exe_s}\" \"%1\"");
 
     // ProgId
     let (prog, _) = classes.create_subkey(PROGID)?;
-    prog.set_value("", &"Documento Markdown")?;
+    prog.set_value("", &lang.t().document_type)?;
     prog.create_subkey("DefaultIcon")?
         .0
-        .set_value("", &format!("\"{exe}\",0"))?;
+        .set_value("", &format!("\"{exe_s}\",0"))?;
     prog.create_subkey(r"shell\open\command")?
         .0
         .set_value("", &open_cmd)?;
@@ -54,7 +62,32 @@ pub fn register() -> io::Result<()> {
             k.set_value("PerceivedType", &"text")?;
         }
     }
-    Ok(())
+
+    // Prévia no painel de visualização
+    let dll = exe.with_file_name(PREVIEW_DLL);
+    if !dll.is_file() {
+        return Ok(false);
+    }
+    let (clsid, _) = classes.create_subkey(format!(r"CLSID\{PREVIEW_CLSID}"))?;
+    clsid.set_value("", &PREVIEW_NAME)?;
+    clsid.set_value("DisplayName", &PREVIEW_NAME)?;
+    clsid.set_value("AppID", &PREVHOST_APPID)?;
+    // Roda no prevhost com integridade média, para o WebView2 poder gravar seus dados.
+    clsid.set_value("DisableLowILProcessIsolation", &1u32)?;
+    let (server, _) = clsid.create_subkey("InprocServer32")?;
+    server.set_value("", &dll.to_string_lossy().as_ref())?;
+    server.set_value("ThreadingModel", &"Apartment")?;
+
+    for key in EXTS.iter().copied().chain([PROGID]) {
+        classes
+            .create_subkey(format!(r"{key}\{PREVIEW_SHELLEX}"))?
+            .0
+            .set_value("", &PREVIEW_CLSID)?;
+    }
+    hkcu.create_subkey(PREVIEW_HANDLERS)?
+        .0
+        .set_value(PREVIEW_CLSID, &PREVIEW_NAME)?;
+    Ok(true)
 }
 
 pub fn unregister() -> io::Result<()> {
@@ -63,22 +96,31 @@ pub fn unregister() -> io::Result<()> {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let classes = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey_with_flags(r"Software\Classes", KEY_ALL_ACCESS)?;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let classes = hkcu.open_subkey_with_flags(r"Software\Classes", KEY_ALL_ACCESS)?;
 
     let _ = classes.delete_subkey_all(PROGID);
     let _ = classes.delete_subkey_all(format!(r"Applications\{exe_name}"));
+    let _ = classes.delete_subkey_all(format!(r"CLSID\{PREVIEW_CLSID}"));
+    if let Ok(h) = hkcu.open_subkey_with_flags(PREVIEW_HANDLERS, KEY_ALL_ACCESS) {
+        let _ = h.delete_value(PREVIEW_CLSID);
+    }
     for ext in EXTS {
-        if let Ok(k) = classes.open_subkey_with_flags(ext, KEY_ALL_ACCESS) {
-            if let Ok(owp) = k.open_subkey_with_flags("OpenWithProgids", KEY_ALL_ACCESS) {
-                let _ = owp.delete_value(PROGID);
-            }
-            if k.get_value::<String, _>("")
-                .map(|v| v == PROGID)
-                .unwrap_or(false)
-            {
-                let _ = k.delete_value("");
-            }
+        let Ok(k) = classes.open_subkey_with_flags(ext, KEY_ALL_ACCESS) else {
+            continue;
+        };
+        if let Ok(owp) = k.open_subkey_with_flags("OpenWithProgids", KEY_ALL_ACCESS) {
+            let _ = owp.delete_value(PROGID);
+        }
+        if k.get_value::<String, _>("").is_ok_and(|v| v == PROGID) {
+            let _ = k.delete_value("");
+        }
+        let ours = k
+            .open_subkey(PREVIEW_SHELLEX)
+            .and_then(|s| s.get_value::<String, _>(""))
+            .is_ok_and(|v| v.eq_ignore_ascii_case(PREVIEW_CLSID));
+        if ours {
+            let _ = k.delete_subkey_all(PREVIEW_SHELLEX);
         }
     }
     Ok(())

@@ -4,16 +4,18 @@
 //! MdView — visualizador de Markdown leve para Windows.
 //!
 //!   mdview arquivo.md      abre o arquivo
-//!   mdview --register      integra ao Explorer (duplo clique em .md)
+//!   mdview --register      integra ao Explorer (duplo clique e painel de visualização)
 //!   mdview --unregister    remove a integração
 
 #[cfg(windows)]
 mod register;
-mod render;
 
+use mdview_core::{
+    APP, Lang, background, open_external,
+    protocol::{self, SCHEME, base_url, error_page, file_name, is_markdown, path_to_url},
+    render,
+};
 use std::{
-    borrow::Cow,
-    fmt::Write as _,
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -26,16 +28,7 @@ use tao::{
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Theme, WindowBuilder},
 };
-use wry::{
-    DragDropEvent, NewWindowResponse, WebViewBuilder,
-    http::{Request, Response, header::CONTENT_TYPE},
-};
-
-const APP: &str = "MdView";
-const SCHEME: &str = "mdv";
-/// Página local, sem scripts da página; imagens/estilos locais e remotos permitidos.
-const CSP: &str = "default-src 'none'; img-src * data: blob:; media-src *; \
-                   style-src 'unsafe-inline' *; font-src * data:";
+use wry::{DragDropEvent, NewWindowResponse, WebContext, WebViewBuilder, http::Request};
 
 /// Atalhos (scripts de inicialização não são bloqueados pelo CSP da página).
 const INIT_JS: &str = r#"
@@ -55,27 +48,19 @@ enum UserEvent {
 type Shared<T> = Arc<Mutex<T>>;
 
 fn main() -> wry::Result<()> {
+    let lang = Lang::detect();
     let arg = std::env::args_os().nth(1);
-    let home: Shared<String> = Arc::new(Mutex::new(welcome()));
+    let mut home: Option<String> = None;
     let current: Shared<Option<PathBuf>> = Arc::new(Mutex::new(None));
 
     match arg.as_ref().and_then(|a| a.to_str()) {
-        Some("--register") => *home.lock().unwrap() = do_register(true),
-        Some("--unregister") => *home.lock().unwrap() = do_register(false),
+        Some("--register") => home = Some(do_register(true, lang)),
+        Some("--unregister") => home = Some(do_register(false, lang)),
         Some(_) => {
             let p = PathBuf::from(arg.unwrap());
             match fs::canonicalize(&p) {
                 Ok(p) => *current.lock().unwrap() = Some(p),
-                Err(e) => {
-                    *home.lock().unwrap() = render::message(
-                        APP,
-                        &format!(
-                            "<h1>Não foi possível abrir</h1><p><code>{}</code></p><p>{}</p>",
-                            render::escape(&p.to_string_lossy()),
-                            render::escape(&e.to_string())
-                        ),
-                    )
-                }
+                Err(e) => home = Some(error_page(lang.t().cannot_open, &p, &e, lang)),
             }
         }
         None => {}
@@ -95,7 +80,7 @@ fn main() -> wry::Result<()> {
         .with_inner_size(LogicalSize::new(960.0, 1000.0))
         .with_min_inner_size(LogicalSize::new(360.0, 240.0))
         .build(&event_loop)
-        .expect("falha ao criar janela");
+        .expect("window");
 
     #[cfg(windows)]
     {
@@ -103,17 +88,12 @@ fn main() -> wry::Result<()> {
         window.set_window_icon(Icon::from_resource(1, None).ok());
     }
 
-    let bg = match window.theme() {
-        Theme::Dark => (13, 17, 23, 255),
-        _ => (255, 255, 255, 255),
-    };
-
-    let builder = WebViewBuilder::new()
-        .with_background_color(bg)
+    let mut context = WebContext::new(mdview_core::webview_data_dir("App"));
+    let builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_background_color(background(window.theme() == Theme::Dark))
         .with_initialization_script(INIT_JS)
-        .with_custom_protocol(SCHEME.into(), {
-            let home = home.clone();
-            move |_, req| serve(&req, &home)
+        .with_custom_protocol(SCHEME.into(), move |_, req| {
+            protocol::serve(req.uri().path(), lang, false, home.as_deref())
         })
         .with_navigation_handler({
             let current = current.clone();
@@ -162,6 +142,7 @@ fn main() -> wry::Result<()> {
     spawn_watcher(current.clone(), proxy);
 
     event_loop.run(move |event, _, flow| {
+        let _ = &context; // mantém o contexto do WebView vivo
         *flow = ControlFlow::Wait;
         match event {
             Event::WindowEvent {
@@ -184,76 +165,23 @@ fn main() -> wry::Result<()> {
     });
 }
 
-// ───────────────────────── protocolo mdv:// ─────────────────────────
-
-fn serve(req: &Request<Vec<u8>>, home: &Shared<String>) -> Response<Cow<'static, [u8]>> {
-    let path = req.uri().path();
-    if path == "/" {
-        return html(home.lock().unwrap().clone());
-    }
-    let file = url_to_path(path);
-    if is_markdown(&file) {
-        return match fs::read(&file) {
-            Ok(bytes) => {
-                let text = String::from_utf8_lossy(&bytes);
-                let text = text.strip_prefix('\u{feff}').unwrap_or(&text); // BOM
-                html(render::page(&file_name(&file), text))
-            }
-            Err(e) => html(render::message(
-                APP,
-                &format!(
-                    "<h1>Arquivo indisponível</h1><p><code>{}</code></p><p>{}</p>",
-                    render::escape(&file.to_string_lossy()),
-                    render::escape(&e.to_string())
-                ),
-            )),
-        };
-    }
-    match fs::read(&file) {
-        Ok(bytes) => respond(200, mime(&file), bytes),
-        Err(_) => respond(404, "text/plain", b"404".to_vec()),
-    }
-}
-
-fn html(s: String) -> Response<Cow<'static, [u8]>> {
-    respond(200, "text/html; charset=utf-8", s.into_bytes())
-}
-
-fn respond(status: u16, ctype: &str, body: Vec<u8>) -> Response<Cow<'static, [u8]>> {
-    Response::builder()
-        .status(status)
-        .header(CONTENT_TYPE, ctype)
-        .header("Content-Security-Policy", CSP)
-        .header("Cache-Control", "no-store")
-        .body(Cow::Owned(body))
-        .unwrap()
-}
-
 fn on_navigate(
     url: &str,
     current: &Shared<Option<PathBuf>>,
     proxy: &EventLoopProxy<UserEvent>,
 ) -> bool {
-    if let Some(rest) = url.strip_prefix(base_url()) {
-        let path = rest.split(['#', '?']).next().unwrap_or("/");
-        if path != "/" {
-            let p = url_to_path(path);
-            if is_markdown(&p) {
-                let _ = proxy.send_event(UserEvent::Title(title_for(&p)));
-                *current.lock().unwrap() = Some(p);
-            }
+    if protocol::is_internal(url) {
+        if let Some(p) = protocol::path_of(url).filter(|p| is_markdown(p)) {
+            let _ = proxy.send_event(UserEvent::Title(title_for(&p)));
+            *current.lock().unwrap() = Some(p);
         }
-        return true;
-    }
-    if url.starts_with("about:") || url.starts_with("data:") {
         return true;
     }
     open_external(url);
     false
 }
 
-// ───────────────────────── recarga automática ─────────────────────────
-
+/// Recarrega a página quando o arquivo aberto é salvo.
 fn spawn_watcher(current: Shared<Option<PathBuf>>, proxy: EventLoopProxy<UserEvent>) {
     thread::spawn(move || {
         let mut last: Option<(PathBuf, SystemTime)> = None;
@@ -275,171 +203,40 @@ fn spawn_watcher(current: Shared<Option<PathBuf>>, proxy: EventLoopProxy<UserEve
     });
 }
 
-// ───────────────────────── utilidades ─────────────────────────
-
-fn base_url() -> &'static str {
-    if cfg!(any(windows, target_os = "android")) {
-        "http://mdv.localhost"
-    } else {
-        "mdv://localhost"
-    }
-}
-
-/// `C:\Docs\Meu arquivo.md` → `http://mdv.localhost/C:/Docs/Meu%20arquivo.md`
-fn path_to_url(p: &Path) -> String {
-    let s = p.to_string_lossy();
-    let s = s.strip_prefix(r"\\?\").unwrap_or(&s).replace('\\', "/");
-    let mut out = String::from(base_url());
-    if !s.starts_with('/') {
-        out.push('/');
-    }
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) {
-            out.push(b as char);
-        } else {
-            let _ = write!(out, "%{b:02X}");
-        }
-    }
-    out
-}
-
-fn url_to_path(url_path: &str) -> PathBuf {
-    let bytes = url_path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&url_path[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    let s = String::from_utf8_lossy(&out).into_owned();
-    // No Windows o caminho vem como "/C:/..." (ou "//servidor/..." para UNC).
-    if cfg!(windows) {
-        PathBuf::from(s.strip_prefix('/').unwrap_or(&s))
-    } else {
-        PathBuf::from(s)
-    }
-}
-
-fn is_markdown(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .map(|e| {
-            matches!(
-                e.to_ascii_lowercase().as_str(),
-                "md" | "markdown" | "mdown" | "mkd" | "mdx"
-            )
-        })
-        .unwrap_or(false)
-}
-
-fn mime(p: &Path) -> &'static str {
-    match p
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
-        Some("gif") => "image/gif",
-        Some("svg") => "image/svg+xml",
-        Some("webp") => "image/webp",
-        Some("avif") => "image/avif",
-        Some("bmp") => "image/bmp",
-        Some("ico") => "image/x-icon",
-        Some("mp4") => "video/mp4",
-        Some("webm") => "video/webm",
-        Some("mp3") => "audio/mpeg",
-        Some("css") => "text/css",
-        Some("txt") => "text/plain; charset=utf-8",
-        Some("pdf") => "application/pdf",
-        _ => "application/octet-stream",
-    }
-}
-
-fn file_name(p: &Path) -> String {
-    p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
 fn title_for(p: &Path) -> String {
     format!("{} — {APP}", file_name(p))
 }
 
-fn open_external(url: &str) {
-    #[cfg(windows)]
-    let cmd = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let cmd = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let cmd = std::process::Command::new("xdg-open").arg(url).spawn();
-    let _ = cmd;
-}
-
-fn welcome() -> String {
-    render::message(
-        APP,
-        "<h1>MdView</h1>\
-         <p>Arraste um arquivo <code>.md</code> para esta janela.</p>\
-         <p>Para abrir arquivos Markdown com duplo clique no Explorer, execute uma vez:<br>\
-         <code>mdview.exe --register</code></p>",
-    )
-}
-
 #[cfg(windows)]
-fn do_register(on: bool) -> String {
-    let r = if on {
-        register::register()
+fn do_register(on: bool, lang: Lang) -> String {
+    let t = lang.t();
+    let result = if on {
+        register::register(lang)
     } else {
-        register::unregister()
+        register::unregister().map(|_| false)
     };
-    let body = match (on, r) {
-        (true, Ok(())) => "<h1>✓ Integrado ao Explorer</h1>\
-            <p>Arquivos <code>.md</code> agora mostram o MdView em <b>Abrir com</b>.</p>\
-            <p>Se outro programa já era o padrão, clique com o botão direito num <code>.md</code> → \
-            <b>Abrir com → Escolher outro aplicativo → MdView → Sempre</b>.</p>".to_string(),
-        (false, Ok(())) => "<h1>Integração removida</h1><p>O MdView não está mais associado a <code>.md</code>.</p>".to_string(),
-        (_, Err(e)) => format!("<h1>Falhou</h1><p>{}</p>", render::escape(&e.to_string())),
+    let body = match (on, result) {
+        (true, Ok(preview)) => format!(
+            "<h1>{}</h1>{}{}",
+            t.registered_title,
+            t.registered_html,
+            if preview {
+                t.preview_on_html
+            } else {
+                t.preview_missing_html
+            }
+        ),
+        (false, Ok(_)) => format!("<h1>{}</h1>{}", t.unregistered_title, t.unregistered_html),
+        (_, Err(e)) => format!(
+            "<h1>{}</h1><p>{}</p>",
+            t.failed,
+            render::escape(&e.to_string())
+        ),
     };
-    render::message(APP, &body)
+    render::message(APP, &body, lang)
 }
 
 #[cfg(not(windows))]
-fn do_register(_: bool) -> String {
-    render::message(
-        APP,
-        "<h1>Somente no Windows</h1><p>A integração com o Explorer só existe no Windows.</p>",
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn url_ida_e_volta() {
-        let p = if cfg!(windows) {
-            r"C:\Docs\Meu arquivo #1 ção.md"
-        } else {
-            "/docs/Meu arquivo #1 ção.md"
-        };
-        let url = path_to_url(Path::new(p));
-        assert!(!url.contains(' ') && !url.contains('#'));
-        let path = url.strip_prefix(base_url()).unwrap();
-        let back = url_to_path(path);
-        assert_eq!(
-            back.to_string_lossy().replace('\\', "/"),
-            p.replace('\\', "/")
-        );
-    }
+fn do_register(_: bool, lang: Lang) -> String {
+    render::message(APP, lang.t().windows_only_html, lang)
 }

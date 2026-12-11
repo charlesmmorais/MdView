@@ -1,0 +1,18 @@
+[package]
+name = "mdview-core"
+description = "Shared rendering, protocol and localization for MdView"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+pulldown-cmark.workspace = true
+http.workspace = true
+sys-locale.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

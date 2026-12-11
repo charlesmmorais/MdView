@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -18,7 +18,7 @@ jobs:
     name: Lint e testes (Windows)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -26,12 +26,14 @@ jobs:
       - name: Formatação
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Testes
-        run: cargo test --locked
+        run: cargo test --workspace --locked
       - name: Build release
-        run: cargo build --release --locked
-      - uses: actions/upload-artifact@v4
+        run: cargo build --workspace --release --locked
+      - uses: actions/upload-artifact@v7
         with:
           name: mdview-dev-x64
-          path: target/release/mdview.exe
+          path: |
+            target/release/mdview.exe
+            target/release/mdview_preview.dll

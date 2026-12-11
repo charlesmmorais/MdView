@@ -1,29 +1,41 @@
 //! Markdown → HTML (GitHub-flavoured) com âncoras automáticas nos títulos.
 
+use crate::Lang;
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use std::collections::HashMap;
 
 const CSS: &str = include_str!("style.css");
 
-/// Página completa, pronta para o WebView.
-pub fn page(title: &str, markdown: &str) -> String {
+/// Página completa, pronta para o WebView. `compact` reduz as margens
+/// (painel de visualização do Explorer).
+pub fn page(title: &str, markdown: &str, lang: Lang, compact: bool) -> String {
     let body = to_html(markdown);
-    format!(
-        "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">\
-         <meta name=\"color-scheme\" content=\"light dark\">\
-         <title>{}</title><style>{CSS}</style></head>\
-         <body><article class=\"markdown-body\">{body}</article></body></html>",
-        escape(title)
+    let class = if compact { " class=\"compact\"" } else { "" };
+    shell(
+        title,
+        lang,
+        class,
+        &format!("<article class=\"markdown-body\">{body}</article>"),
     )
 }
 
 /// Página de mensagem (boas-vindas, erros, registro).
-pub fn message(title: &str, text_html: &str) -> String {
+pub fn message(title: &str, text_html: &str, lang: Lang) -> String {
+    shell(
+        title,
+        lang,
+        " class=\"msg\"",
+        &format!("<article class=\"markdown-body\">{text_html}</article>"),
+    )
+}
+
+fn shell(title: &str, lang: Lang, body_attrs: &str, content: &str) -> String {
     format!(
-        "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">\
+        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\">\
          <meta name=\"color-scheme\" content=\"light dark\">\
          <title>{}</title><style>{CSS}</style></head>\
-         <body class=\"msg\"><article class=\"markdown-body\">{text_html}</article></body></html>",
+         <body{body_attrs}>{content}</body></html>",
+        lang.tag(),
         escape(title)
     )
 }
