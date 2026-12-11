@@ -30,7 +30,7 @@ Double-click a `.md` file, or just select it in File Explorer, and read it beaut
 | | |
 |---|---|
 | 👁️ **Preview pane** | Select a `.md` file in File Explorer and see it rendered in the preview pane (<kbd>Alt</kbd>+<kbd>P</kbd>), with no window to open. |
-| ⚡ **Instant** | Native ~1 MB executable, no runtime. It opens before you blink. |
+| ⚡ **Instant** | A small native executable, no runtime, no bundled browser. It opens before you blink. |
 | 🎨 **Elegant** | Segoe UI Variable and Cascadia Code typography, light or dark theme following Windows. |
 | 🌍 **Speaks your language** | Interface in English, Portuguese or Spanish, following the Windows display language. |
 | 📝 **GitHub Flavored Markdown** | Tables, task lists, footnotes, strikethrough, inline HTML and heading anchors. |

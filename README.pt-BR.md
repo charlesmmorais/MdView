@@ -30,7 +30,7 @@ Dê dois cliques num `.md`, ou só selecione o arquivo no Explorer, e leia o doc
 | | |
 |---|---|
 | 👁️ **Painel de visualização** | Selecione um `.md` no Explorer e veja o documento formatado no painel de visualização (<kbd>Alt</kbd>+<kbd>P</kbd>), sem abrir janela. |
-| ⚡ **Instantâneo** | Executável nativo de ~1 MB, sem runtime. Abre antes de você piscar. |
+| ⚡ **Instantâneo** | Executável nativo e pequeno, sem runtime nem navegador embutido. Abre antes de você piscar. |
 | 🎨 **Elegante** | Tipografia Segoe UI Variable e Cascadia Code, tema claro ou escuro seguindo o Windows. |
 | 🌍 **Fala o seu idioma** | Interface em português, inglês ou espanhol, de acordo com o idioma do Windows. |
 | 📝 **GitHub Flavored Markdown** | Tabelas, listas de tarefas, notas de rodapé, tachado, HTML embutido e âncoras nos títulos. |
