@@ -148,11 +148,12 @@ fn pump_window() -> Option<HWND> {
     }
     unsafe {
         let mut module = HMODULE::default();
+        // Qualquer endereço dentro desta DLL identifica o módulo.
+        let proc: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT = pump_proc;
+        let address = proc as *const u16;
         let flags =
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-        if let Err(e) =
-            GetModuleHandleExW(flags, PCWSTR(pump_proc as usize as *const u16), &mut module)
-        {
+        if let Err(e) = GetModuleHandleExW(flags, PCWSTR(address), &mut module) {
             log(&format!("GetModuleHandleEx failed: {e}"));
             return None;
         }
