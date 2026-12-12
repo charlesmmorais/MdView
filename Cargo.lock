@@ -1447,11 +1447,12 @@ dependencies = [
 
 [[package]]
 name = "mdview"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "mdview-core",
  "rfd",
  "tao",
+ "webview2-com",
  "windows",
  "winreg",
  "winresource",
@@ -1460,7 +1461,7 @@ dependencies = [
 
 [[package]]
 name = "mdview-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "http",
  "mermaid-rs-renderer",
@@ -1475,7 +1476,7 @@ dependencies = [
 
 [[package]]
 name = "mdview-preview"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "mdview-core",
  "mdview-thumb",
@@ -1488,7 +1489,7 @@ dependencies = [
 
 [[package]]
 name = "mdview-thumb"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "fontdue",
  "mdview-core",

@@ -14,11 +14,13 @@
 //! o código de saída indica sucesso (0) ou falha (1).
 
 #[cfg(windows)]
+mod pdf;
+#[cfg(windows)]
 mod register;
 
 use mdview_core::{
     APP, Lang, background, open_external,
-    protocol::{self, SCHEME, base_url, error_page, file_name, is_markdown, path_to_url},
+    protocol::{self, Mode, SCHEME, base_url, error_page, file_name, is_markdown, path_to_url},
     render,
 };
 use std::{
@@ -37,9 +39,28 @@ use tao::{
 use wry::{DragDropEvent, NewWindowResponse, WebContext, WebViewBuilder, http::Request};
 
 /// Atalhos (scripts de inicialização não são bloqueados pelo CSP da página).
+/// É o único script que roda, e vem do próprio MdView, nunca do documento.
+///   Esc / Ctrl+W  fechar (Esc no campo de busca: limpa ou sai do campo)
+///   Ctrl+F        ir para a busca          F3 / Shift+F3   próximo / anterior
 const INIT_JS: &str = r#"
 addEventListener('keydown', e => {
-  if (e.key === 'Escape' || (e.ctrlKey && e.key.toLowerCase() === 'w')) {
+  const find = document.getElementById('mdv-find');
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey && key === 'f' && find) {
+    e.preventDefault(); find.focus(); find.select(); return;
+  }
+  if (e.key === 'F3') {
+    const link = document.querySelector(e.shiftKey ? 'a.find-prev' : 'a.find-next');
+    if (link) { e.preventDefault(); link.click(); }
+    return;
+  }
+  if (e.key === 'Escape' && find && document.activeElement === find) {
+    e.preventDefault();
+    if (find.value) { const clear = document.querySelector('a.find-clear'); if (clear) clear.click(); else find.value = ''; }
+    else find.blur();
+    return;
+  }
+  if (e.key === 'Escape' || (e.ctrlKey && key === 'w')) {
     e.preventDefault(); window.ipc.postMessage('close');
   }
 });"#;
@@ -54,6 +75,10 @@ enum UserEvent {
     OpenDialog,
     Integrate,
     EnableSearch,
+    ExportPdf,
+    Print,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    PdfDone(PathBuf, bool),
     Reload,
     Title(String),
     Close,
@@ -124,7 +149,13 @@ fn main() -> wry::Result<()> {
             let home = home.clone();
             move |_, req| {
                 let page = home.lock().unwrap().clone();
-                protocol::serve(req.uri().path(), lang, false, Some(&page))
+                protocol::serve(
+                    req.uri().path(),
+                    req.uri().query(),
+                    lang,
+                    Mode::App,
+                    Some(&page),
+                )
             }
         })
         .with_navigation_handler({
@@ -171,6 +202,8 @@ fn main() -> wry::Result<()> {
         builder.build_gtk(window.default_vbox().unwrap())?
     };
 
+    #[cfg(windows)]
+    let proxy_pdf = proxy.clone();
     spawn_watcher(current.clone(), proxy);
 
     event_loop.run(move |event, _, flow| {
@@ -198,6 +231,30 @@ fn main() -> wry::Result<()> {
                 let (_, page) = do_register(true, lang);
                 *home.lock().unwrap() = page;
                 let _ = webview.load_url(&format!("{}/", base_url()));
+            }
+            Event::UserEvent(UserEvent::Print) => {
+                let _ = webview.print();
+            }
+            Event::UserEvent(UserEvent::ExportPdf) => {
+                let doc = current.lock().unwrap().clone();
+                if let Some(target) = doc.as_deref().and_then(|d| pick_pdf_target(d, lang)) {
+                    #[cfg(windows)]
+                    if let Err(e) = pdf::export(&webview, target, proxy_pdf.clone()) {
+                        pdf::report_failure(lang, &e);
+                    }
+                    #[cfg(not(windows))]
+                    let _ = target;
+                }
+            }
+            Event::UserEvent(UserEvent::PdfDone(path, ok)) => {
+                #[cfg(windows)]
+                if ok {
+                    pdf::open(&path);
+                } else {
+                    pdf::report_failure(lang, &path.to_string_lossy());
+                }
+                #[cfg(not(windows))]
+                let _ = (path, ok);
             }
             Event::UserEvent(UserEvent::EnableSearch) => {
                 let (_, page) = do_search(true, lang);
@@ -227,6 +284,8 @@ fn on_navigate(
         Some(ACTION_OPEN) => return proxy.send_event(UserEvent::OpenDialog).is_err(),
         Some(ACTION_INTEGRATE) => return proxy.send_event(UserEvent::Integrate).is_err(),
         Some(ACTION_SEARCH) => return proxy.send_event(UserEvent::EnableSearch).is_err(),
+        Some(render::ACTION_PDF) => return proxy.send_event(UserEvent::ExportPdf).is_err(),
+        Some(render::ACTION_PRINT) => return proxy.send_event(UserEvent::Print).is_err(),
         _ => {}
     }
     if protocol::is_internal(url) {
@@ -279,6 +338,31 @@ fn welcome(lang: Lang) -> String {
     }
     #[cfg(not(windows))]
     render::welcome(lang, None, None, None)
+}
+
+/// Janela "Salvar como" para o PDF, já com o nome do documento.
+fn pick_pdf_target(doc: &Path, lang: Lang) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let t = lang.t();
+        let name = doc
+            .file_stem()
+            .map(|s| format!("{}.pdf", s.to_string_lossy()))
+            .unwrap_or_else(|| "documento.pdf".into());
+        let mut dialog = rfd::FileDialog::new()
+            .set_title(t.pdf_dialog_title)
+            .add_filter("PDF", &["pdf"])
+            .set_file_name(&name);
+        if let Some(dir) = doc.parent() {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.save_file()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (doc, lang);
+        None
+    }
 }
 
 /// Janela padrão do sistema para escolher um arquivo Markdown.

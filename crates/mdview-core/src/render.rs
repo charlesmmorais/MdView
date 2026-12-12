@@ -35,39 +35,151 @@ pub struct Heading {
     pub text: String,
 }
 
+/// Barra de ferramentas do aplicativo (busca, PDF, imprimir).
+pub struct Toolbar<'a> {
+    /// URL interna do documento (destino do formulário de busca).
+    pub doc_url: &'a str,
+    /// Consulta atual (vazia = sem busca).
+    pub query: &'a str,
+    /// Ocorrência atual, a partir de 1.
+    pub index: usize,
+    /// Mostrar o botão "Exportar PDF" (só no Windows).
+    pub pdf: bool,
+}
+
+/// Links internos tratados pelo aplicativo.
+pub const ACTION_PDF: &str = "/__mdview/pdf";
+pub const ACTION_PRINT: &str = "/__mdview/print";
+
 /// Página completa, pronta para o WebView. `compact` reduz as margens e omite o
 /// sumário (painel de visualização do Explorer).
 pub fn page(title: &str, markdown: &str, lang: Lang, compact: bool) -> String {
+    page_with(title, markdown, lang, compact, None)
+}
+
+/// Como [`page`], com barra de ferramentas opcional (janela do aplicativo).
+pub fn page_with(
+    title: &str,
+    markdown: &str,
+    lang: Lang,
+    compact: bool,
+    toolbar: Option<&Toolbar>,
+) -> String {
     let doc = render(markdown);
-    let article = format!("<article class=\"markdown-body\">{}</article>", doc.html);
     let extra_css = if doc.highlighted { highlight_css() } else { "" };
 
-    let toc: Vec<&Heading> = doc.toc.iter().filter(|h| h.level <= 3).collect();
-    if compact || toc.len() < 2 {
-        let class = if compact { " class=\"compact\"" } else { "" };
-        return shell(title, lang, class, extra_css, &article);
+    // Busca: destaca as ocorrências no HTML já renderizado.
+    let (html, bar) = match toolbar {
+        Some(tb) => {
+            let found = crate::find::highlight(&doc.html, tb.query, tb.index);
+            let bar = toolbar_html(tb, found.total, found.current, lang);
+            (found.html, bar)
+        }
+        None => (doc.html, String::new()),
+    };
+    let article = format!("<article class=\"markdown-body\">{html}</article>");
+
+    let mut classes: Vec<&str> = Vec::new();
+    if compact {
+        classes.push("compact");
+    }
+    if !bar.is_empty() {
+        classes.push("has-toolbar");
     }
 
+    let toc: Vec<&Heading> = doc.toc.iter().filter(|h| h.level <= 3).collect();
+    let body = if compact || toc.len() < 2 {
+        format!("{bar}{article}")
+    } else {
+        classes.push("has-toc");
+        let t = lang.t();
+        let mut nav = String::new();
+        for h in toc {
+            let _ = write!(
+                nav,
+                "<li class=\"l{}\"><a href=\"#{}\">{}</a></li>",
+                h.level,
+                escape(&h.id),
+                escape(&h.text)
+            );
+        }
+        format!(
+            "{bar}<input type=\"checkbox\" id=\"toc-toggle\" class=\"toc-toggle\" checked>\
+             <label for=\"toc-toggle\" class=\"toc-button\" title=\"{title_attr}\" aria-label=\"{title_attr}\">\
+             <span></span><span></span><span></span></label>\
+             <nav class=\"toc\" aria-label=\"{title_attr}\"><p class=\"toc-title\">{title_attr}</p><ul>{nav}</ul></nav>\
+             <main>{article}</main>",
+            title_attr = escape(t.toc_title),
+        )
+    };
+    let class_attr = if classes.is_empty() {
+        String::new()
+    } else {
+        format!(" class=\"{}\"", classes.join(" "))
+    };
+    shell(title, lang, &class_attr, extra_css, &body)
+}
+
+const ICON_SEARCH: &str = "<svg class=\"ico\" viewBox=\"0 0 24 24\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/></svg>";
+const ICON_UP: &str = "<svg class=\"ico\" viewBox=\"0 0 24 24\"><path d=\"m6 15 6-6 6 6\"/></svg>";
+const ICON_DOWN: &str = "<svg class=\"ico\" viewBox=\"0 0 24 24\"><path d=\"m6 9 6 6 6-6\"/></svg>";
+const ICON_CLOSE: &str =
+    "<svg class=\"ico\" viewBox=\"0 0 24 24\"><path d=\"M6 6l12 12M18 6 6 18\"/></svg>";
+const ICON_PDF: &str = "<svg class=\"ico\" viewBox=\"0 0 24 24\"><path d=\"M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z\"/><path d=\"M14 3v5h5M9 13h6M9 17h4\"/></svg>";
+const ICON_PRINT: &str = "<svg class=\"ico\" viewBox=\"0 0 24 24\"><path d=\"M7 9V3h10v6M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2\"/><path d=\"M7 14h10v7H7z\"/></svg>";
+
+fn toolbar_html(tb: &Toolbar, total: usize, current: usize, lang: Lang) -> String {
     let t = lang.t();
-    let mut nav = String::new();
-    for h in toc {
+    let doc = escape(tb.doc_url);
+    let q_enc = crate::find::form_encode(tb.query);
+    let mut status = String::new();
+    if !tb.query.trim().is_empty() {
+        if total == 0 {
+            let _ = write!(
+                status,
+                "<span class=\"find-count none\">{}</span>",
+                escape(t.find_none)
+            );
+        } else {
+            let prev = if current <= 1 { total } else { current - 1 };
+            let next = if current >= total { 1 } else { current + 1 };
+            let _ = write!(
+                status,
+                "<span class=\"find-count\">{current}/{total}</span>\
+                 <a class=\"tb-btn icon find-prev\" href=\"{doc}?q={q_enc}&amp;i={prev}#m{prev}\" title=\"{p}\" aria-label=\"{p}\">{ICON_UP}</a>\
+                 <a class=\"tb-btn icon find-next\" href=\"{doc}?q={q_enc}&amp;i={next}#m{next}\" title=\"{n}\" aria-label=\"{n}\">{ICON_DOWN}</a>",
+                p = escape(t.find_prev),
+                n = escape(t.find_next),
+            );
+        }
         let _ = write!(
-            nav,
-            "<li class=\"l{}\"><a href=\"#{}\">{}</a></li>",
-            h.level,
-            escape(&h.id),
-            escape(&h.text)
+            status,
+            "<a class=\"tb-btn icon find-clear\" href=\"{doc}\" title=\"{c}\" aria-label=\"{c}\">{ICON_CLOSE}</a>",
+            c = escape(t.find_clear)
         );
     }
-    let body = format!(
-        "<input type=\"checkbox\" id=\"toc-toggle\" class=\"toc-toggle\" checked>\
-         <label for=\"toc-toggle\" class=\"toc-button\" title=\"{title_attr}\" aria-label=\"{title_attr}\">\
-         <span></span><span></span><span></span></label>\
-         <nav class=\"toc\" aria-label=\"{title_attr}\"><p class=\"toc-title\">{title_attr}</p><ul>{nav}</ul></nav>\
-         <main>{article}</main>",
-        title_attr = escape(t.toc_title),
-    );
-    shell(title, lang, " class=\"has-toc\"", extra_css, &body)
+    let base = crate::protocol::base_url();
+    let pdf = if tb.pdf {
+        format!(
+            "<a class=\"tb-btn\" href=\"{base}{ACTION_PDF}\" title=\"{l}\">{ICON_PDF}<span>{l}</span></a>",
+            l = escape(t.export_pdf)
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "<header class=\"toolbar\">\
+         <form class=\"find\" method=\"get\" action=\"{doc}\" role=\"search\">\
+         <label class=\"find-box\">{ICON_SEARCH}\
+         <input id=\"mdv-find\" type=\"search\" name=\"q\" value=\"{q}\" placeholder=\"{ph}\" autocomplete=\"off\" spellcheck=\"false\" aria-label=\"{ph}\">\
+         </label>{status}</form>\
+         <div class=\"tools\">{pdf}\
+         <a class=\"tb-btn\" href=\"{base}{ACTION_PRINT}\" title=\"{pr}\">{ICON_PRINT}<span>{pr}</span></a></div>\
+         </header>",
+        q = escape(tb.query),
+        ph = escape(t.find_placeholder),
+        pr = escape(t.print),
+    )
 }
 
 /// Tela inicial. `open_url`, `integrate_url` e `search_url` são links internos
@@ -486,6 +598,41 @@ mod tests {
         assert!(!d.html.contains("<script"));
         let bad = render("```mermaid\nisto não é mermaid {{{\n```");
         assert!(bad.html.contains("mermaid-failed") || bad.html.contains("<svg"));
+    }
+
+    #[test]
+    fn barra_de_ferramentas_e_busca() {
+        let tb = Toolbar {
+            doc_url: "http://mdv.localhost/C:/a.md",
+            query: "preço",
+            index: 2,
+            pdf: true,
+        };
+        let p = page_with(
+            "t",
+            "# Preço\n\nO preco e o PREÇO.",
+            Lang::Pt,
+            false,
+            Some(&tb),
+        );
+        assert!(p.contains("class=\"toolbar\""));
+        assert!(p.contains("2/3"), "{p}");
+        assert!(p.contains("i=3#m3") && p.contains("i=1#m1"));
+        assert!(p.contains("value=\"preço\""));
+        assert!(p.contains(ACTION_PDF) && p.contains(ACTION_PRINT));
+        assert!(!p.contains("<script"));
+        let none = page_with(
+            "t",
+            "texto",
+            Lang::Pt,
+            false,
+            Some(&Toolbar {
+                query: "zzz",
+                index: 1,
+                ..tb
+            }),
+        );
+        assert!(none.contains("Nada encontrado"));
     }
 
     #[test]

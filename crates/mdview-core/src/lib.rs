@@ -1,6 +1,7 @@
 //! Núcleo compartilhado do MdView: renderização, protocolo `mdv://`, idiomas
 //! e integração com o sistema. Usado pelo aplicativo e pela prévia do Explorer.
 
+pub mod find;
 pub mod i18n;
 pub mod protocol;
 pub mod render;

@@ -365,7 +365,13 @@ fn build(id: u64, parent: isize, rect: RECT, source: Source) {
         .with_bounds(bounds(rect))
         .with_background_color(background(system_dark()))
         .with_custom_protocol(SCHEME.into(), move |_, req| {
-            protocol::serve(req.uri().path(), lang, true, home.as_deref())
+            protocol::serve(
+                req.uri().path(),
+                None,
+                lang,
+                protocol::Mode::Preview,
+                home.as_deref(),
+            )
         })
         .with_navigation_handler(|url| {
             if protocol::is_internal(&url) {

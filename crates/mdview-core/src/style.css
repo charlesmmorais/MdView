@@ -162,3 +162,55 @@ figure.mermaid svg { max-width: 100%; height: auto; }
 }
 figure.mermaid-failed { text-align: left; }
 figure.mermaid-failed figcaption { font-size: .8em; color: var(--muted); }
+
+/* ───────── Barra de ferramentas (janela do aplicativo) ───────── */
+.toolbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 4; height: 48px;
+  display: flex; align-items: center; gap: 12px; padding: 0 12px 0 58px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px); border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+body.has-toolbar { padding-top: 88px; }
+body.has-toolbar:not(.has-toc) .toolbar { padding-left: 12px; }
+.toolbar .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.find { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; margin: 0; }
+.find-box {
+  display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+  flex: 0 1 300px; min-width: 120px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg); color: var(--muted); cursor: text;
+}
+.find-box:focus-within { border-color: var(--link); box-shadow: 0 0 0 3px color-mix(in srgb, var(--link) 22%, transparent); }
+.find-box input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--fg);
+  font: inherit; font-size: 13px;
+}
+.find-box input::-webkit-search-cancel-button { display: none; }
+.find-count { margin: 0 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-count.none { color: #cf222e; }
+.tools { display: flex; gap: 6px; margin-left: auto; }
+.tb-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px;
+  border-radius: 8px; border: 1px solid transparent; color: var(--fg); white-space: nowrap;
+}
+.tb-btn:hover { background: var(--soft); border-color: var(--border); text-decoration: none; }
+.tb-btn.icon { width: 32px; padding: 0; justify-content: center; color: var(--muted); }
+@media (max-width: 640px) { .tb-btn span { display: none; } .tb-btn { padding: 0 8px; } }
+
+/* Sumário e botão do sumário abaixo da barra. */
+body.has-toolbar .toc-button { top: 7px; z-index: 5; border-color: transparent; background: transparent; }
+body.has-toolbar .toc { top: 48px; padding-top: 20px; }
+
+/* Resultados da busca */
+mark.find-hit { background: #fff8c5; color: inherit; border-radius: 2px; box-shadow: 0 0 0 1px #d4a72c55; scroll-margin-top: 96px; }
+mark.find-hit.current { background: #ffb200; box-shadow: 0 0 0 2px #ffb200; }
+@media (prefers-color-scheme: dark) {
+  mark.find-hit { background: #bb800966; color: inherit; box-shadow: none; }
+  mark.find-hit.current { background: #e3b341; color: #0d1117; box-shadow: 0 0 0 2px #e3b341; }
+}
+
+@media print {
+  .toolbar { display: none !important; }
+  body.has-toolbar { padding-top: 0; }
+  mark.find-hit, mark.find-hit.current { background: none; box-shadow: none; color: inherit; }
+}

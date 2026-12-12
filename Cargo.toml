@@ -3,7 +3,7 @@ members = ["crates/mdview-core", "crates/mdview-preview", "crates/mdview-thumb"]
 resolver = "3"
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Charles Morais Magalhães"]
@@ -53,6 +53,7 @@ features = [
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
+webview2-com = "0.39"
 rfd = { version = "0.17", default-features = false }
 
 [build-dependencies]

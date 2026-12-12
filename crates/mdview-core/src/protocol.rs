@@ -102,9 +102,24 @@ pub fn file_name(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Atende uma requisição ao protocolo. `home` é a página servida em `/`.
-/// `compact` usa margens menores (painel de visualização do Explorer).
-pub fn serve(url_path: &str, lang: Lang, compact: bool, home: Option<&str>) -> Reply {
+/// Onde a página será mostrada.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    /// Janela do aplicativo: barra de ferramentas (busca, PDF, imprimir) e sumário.
+    App,
+    /// Painel de visualização do Explorer: compacto, sem barra nem sumário.
+    Preview,
+}
+
+/// Atende uma requisição ao protocolo. `query` é a parte após `?` (busca:
+/// `q=termo&i=N`); `home` é a página servida em `/`.
+pub fn serve(
+    url_path: &str,
+    query: Option<&str>,
+    lang: Lang,
+    mode: Mode,
+    home: Option<&str>,
+) -> Reply {
     if url_path == "/" {
         let page = home
             .map(str::to_owned)
@@ -117,7 +132,21 @@ pub fn serve(url_path: &str, lang: Lang, compact: bool, home: Option<&str>) -> R
             Ok(bytes) => {
                 let text = String::from_utf8_lossy(&bytes);
                 let text = text.strip_prefix('\u{feff}').unwrap_or(&text); // BOM
-                html(render::page(&file_name(&file), text, lang, compact))
+                let page = match mode {
+                    Mode::Preview => render::page(&file_name(&file), text, lang, true),
+                    Mode::App => {
+                        let (q, i) = crate::find::parse_query(query);
+                        let doc_url = format!("{}{}", base_url(), url_path);
+                        let toolbar = render::Toolbar {
+                            doc_url: &doc_url,
+                            query: &q,
+                            index: i,
+                            pdf: cfg!(windows),
+                        };
+                        render::page_with(&file_name(&file), text, lang, false, Some(&toolbar))
+                    }
+                };
+                html(page)
             }
             Err(e) => html(error_page(lang.t().unavailable, &file, &e, lang)),
         };
@@ -214,7 +243,7 @@ mod tests {
         fs::write(&md, "\u{feff}# Oi").unwrap();
         let url = path_to_url(&md);
         let path = url.strip_prefix(base_url()).unwrap();
-        let r = serve(path, Lang::Pt, false, None);
+        let r = serve(path, None, Lang::Pt, Mode::Preview, None);
         let body = String::from_utf8_lossy(r.body());
         assert!(body.contains("<h1 id=\"oi\">Oi</h1>") && body.contains("lang=\"pt-BR\""));
         assert!(
@@ -224,8 +253,14 @@ mod tests {
                 .contains("default-src 'none'")
         );
         assert_eq!(
-            serve("/nao/existe.png", Lang::En, false, None).status(),
+            serve("/nao/existe.png", None, Lang::En, Mode::App, None).status(),
             404
         );
+        // Modo aplicativo com busca: barra de ferramentas e destaque.
+        let app = serve(path, Some("q=oi"), Lang::Pt, Mode::App, None);
+        let body = String::from_utf8_lossy(app.body());
+        assert!(body.contains("class=\"toolbar\"") && body.contains("find-hit current"));
+        // Modo prévia: nada de barra.
+        assert!(!String::from_utf8_lossy(r.body()).contains("class=\"toolbar\""));
     }
 }
