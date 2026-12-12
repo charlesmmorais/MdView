@@ -8,7 +8,12 @@ fn main() {
     let lang = mdview_core::Lang::Pt;
     let html = match &query {
         Some(q) => {
-            let tb = mdview_core::render::Toolbar { doc_url: "doc.html", query: q, index: 2, pdf: true };
+            let tb = mdview_core::render::Toolbar {
+                doc_url: "doc.html",
+                query: q,
+                index: 2,
+                pdf: true,
+            };
             mdview_core::render::page_with("teste", &md, lang, false, Some(&tb))
         }
         None => mdview_core::render::page("teste", &md, lang, false),
