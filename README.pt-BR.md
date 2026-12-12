@@ -37,6 +37,7 @@ Cada documento ganha até uma miniatura da primeira página, e a busca do Window
 | 🎨 **Elegante** | Tipografia Segoe UI Variable e Cascadia Code, tema claro ou escuro seguindo o Windows. |
 | 🌍 **Fala o seu idioma** | Interface em português, inglês ou espanhol, de acordo com o idioma do Windows. |
 | 📝 **GitHub Flavored Markdown** | Tabelas, listas de tarefas, notas de rodapé, tachado, HTML embutido e âncoras nos títulos. |
+| 🔍 **Buscar e exportar** | Barra de ferramentas para buscar no documento — ignorando maiúsculas *e acentos*, com todas as ocorrências destacadas e contador — e para **exportar PDF** ou imprimir com um clique. |
 | 🧭 **Sumário** | Barra lateral montada a partir dos títulos, com botão para recolher. Some no painel de visualização e em janelas estreitas. |
 | 🌈 **Realce de sintaxe** | Blocos de código em dezenas de linguagens, com cores para tema claro e escuro. |
 | ∑ **Fórmulas** | Fórmulas LaTeX `$…$` e `$$…$$`, desenhadas nativamente em MathML. Valores como `R$10` nunca viram fórmula. |
@@ -52,10 +53,18 @@ Cada documento ganha até uma miniatura da primeira página, e a busca do Window
 | Tecla | Ação |
 |---|---|
 | <kbd>Esc</kbd> · <kbd>Ctrl</kbd>+<kbd>W</kbd> | Fechar |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Buscar no documento |
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Imprimir ou salvar como PDF |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Buscar no documento (barra) |
+| <kbd>F3</kbd> · <kbd>Shift</kbd>+<kbd>F3</kbd> | Próxima / anterior ocorrência |
+| <kbd>Esc</kbd> no campo de busca | Limpar a busca |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Imprimir |
 | <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / roda do mouse | Zoom |
 | <kbd>F5</kbd> | Recarregar |
+
+### Barra de ferramentas: buscar, exportar PDF, imprimir
+
+<p align="center"><img src="assets/toolbar-pt.png" width="80%" alt="Barra de ferramentas do MdView buscando “preço”: ocorrências destacadas e contador"></p>
+
+A busca é feita em Rust: a página é renderizada de novo com as ocorrências destacadas, então os documentos continuam sem executar nenhum script. **Exportar PDF** usa o motor de PDF do próprio WebView2, mantém os fundos de código e tabelas, deixa de fora cabeçalho e rodapé de navegador e abre o arquivo quando fica pronto.
 
 ### Miniaturas no Explorer
 
@@ -174,7 +183,7 @@ Para publicar uma versão, crie uma tag `vX.Y.Z`. O workflow [`release.yml`](.gi
 - [ ] Comparar duas versões de um documento com marcas de revisão
 - [ ] Versões para Linux e macOS
 - [ ] Assinatura de código (fim dos avisos do SmartScreen)
-- [ ] Busca no documento e exportar para PDF pela barra de ferramentas
+- [x] Barra de ferramentas com busca no documento, exportar PDF e imprimir (0.5)
 
 Sugestões e contribuições são bem-vindas. Veja o [CONTRIBUTING](CONTRIBUTING.md).
 

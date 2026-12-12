@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- **Toolbar** at the top of the window (pure HTML/CSS; hidden in the preview pane and when printing).
+- **Find in document:** case- and accent-insensitive ("licitacao" finds "Licitação"), every match highlighted, current match in a stronger color, counter (`2/9`) and previous/next buttons. Matching runs in Rust and the page is re-rendered, so documents still run no script; tags, diagrams and formulas are never altered. <kbd>Ctrl</kbd>+<kbd>F</kbd> focuses the search box, <kbd>F3</kbd>/<kbd>Shift</kbd>+<kbd>F3</kbd> move between matches, <kbd>Esc</kbd> clears.
+- **Export PDF:** a *Save as* dialog (named after the document, in its folder), then WebView2's `PrintToPdf` with backgrounds and without browser header/footer; the PDF opens when ready.
+- **Print** button.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added
@@ -89,7 +98,8 @@ First public release. 🎉
 - Icon and version metadata embedded in the executable.
 - One-command installer (`install.ps1`) and x64 and ARM64 builds.
 
-[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/charlesmmorais/MdView/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/charlesmmorais/MdView/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/charlesmmorais/MdView/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/charlesmmorais/MdView/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/charlesmmorais/MdView/compare/v0.2.0...v0.3.0

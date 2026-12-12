@@ -37,6 +37,7 @@ Every document even gets a thumbnail of its first page, and Windows Search can f
 | 🎨 **Elegant** | Segoe UI Variable and Cascadia Code typography, light or dark theme following Windows. |
 | 🌍 **Speaks your language** | Interface in English, Portuguese or Spanish, following the Windows display language. |
 | 📝 **GitHub Flavored Markdown** | Tables, task lists, footnotes, strikethrough, inline HTML and heading anchors. |
+| 🔍 **Find & export** | A toolbar to search the document — ignoring case *and accents*, with every match highlighted and a counter — and to **export a PDF** or print, in one click. |
 | 🧭 **Table of contents** | A sidebar built from the headings, with a button to hide it. Hidden in the preview pane and narrow windows. |
 | 🌈 **Syntax highlighting** | Code blocks in dozens of languages, with light and dark palettes. |
 | ∑ **Math** | `$…$` and `$$…$$` LaTeX formulas, drawn natively as MathML. Prices like `R$10` are never mistaken for math. |
@@ -52,10 +53,18 @@ Every document even gets a thumbnail of its first page, and Windows Search can f
 | Key | Action |
 |---|---|
 | <kbd>Esc</kbd> · <kbd>Ctrl</kbd>+<kbd>W</kbd> | Close |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find in document |
-| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Print or save as PDF |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Find in document (toolbar) |
+| <kbd>F3</kbd> · <kbd>Shift</kbd>+<kbd>F3</kbd> | Next / previous match |
+| <kbd>Esc</kbd> in the search box | Clear the search |
+| <kbd>Ctrl</kbd>+<kbd>P</kbd> | Print |
 | <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>−</kbd> / mouse wheel | Zoom |
 | <kbd>F5</kbd> | Reload |
+
+### Toolbar: find, export PDF, print
+
+<p align="center"><img src="assets/toolbar-en.png" width="80%" alt="MdView toolbar searching for “price”: matches highlighted, counter at 2 of 5"></p>
+
+The search runs in Rust: the page is rendered again with the matches highlighted, so documents still run no script. **Export PDF** uses WebView2's own PDF engine, keeps code and table backgrounds, leaves out browser headers and footers, and opens the file when it's ready.
 
 ### Thumbnails in File Explorer
 
@@ -174,7 +183,7 @@ To publish a release, create a `vX.Y.Z` tag. The [`release.yml`](.github/workflo
 - [ ] Compare two versions of a document with tracked changes (redline)
 - [ ] Linux and macOS builds
 - [ ] Code signing (no more SmartScreen warnings)
-- [ ] Search inside the document and export to PDF from the toolbar
+- [x] Toolbar with find in document, export to PDF and print (0.5)
 
 Suggestions and contributions are welcome. See [CONTRIBUTING](CONTRIBUTING.md).
 
