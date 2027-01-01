@@ -20,7 +20,7 @@ tao = "0.38.0"
 wry = "0.58.2"
 winreg = "0.56.0"
 raw-window-handle = "0.6"
-windows = "0.62"
+windows = "0.101"
 windows-core = "0.62"
 
 [package]
